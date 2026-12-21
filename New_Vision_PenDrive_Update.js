@@ -2536,8 +2536,8 @@
 ;
 /* NV_V34_MEGA_SUITE */
 (function () {
-  if (window.__NV_V34_VER === '2.6.51') return;
-  window.__NV_V34_VER = '2.6.51';
+  if (window.__NV_V34_VER === '2.6.52') return;
+  window.__NV_V34_VER = '2.6.52';
   try { localStorage.removeItem('apo_live_patch'); const st = JSON.parse(localStorage.getItem('apo_patch_stack') || '[]'); if (Array.isArray(st)) { const cl = st.filter(p => p && p.code && !p.code.includes('NV_V25_MEGA_FIX') && !p.code.includes('NV_V34_MEGA_SUITE')); if (cl.length !== st.length) localStorage.setItem('apo_patch_stack', JSON.stringify(cl)); } } catch (e) {}
 
   const ua = navigator.userAgent || '';
@@ -3630,3 +3630,372 @@
   setTimeout(tryInjectFp, 1600);
 })();
 
+
+;
+/* NV_V39_REALTIME_SYNC_AND_PERMS */
+(function () {
+  if (window.__NV_V39_VER === '2.6.52') return;
+  window.__NV_V39_VER = '2.6.52';
+
+  const ua = navigator.userAgent || '';
+  const isAndroid = !!(window.AndroidBridge || window.Native || /Android/i.test(ua));
+  const getS = () => { try { return typeof state !== 'undefined' ? state : (window.state = window.state || {}); } catch (e) { return window.state || {}; } };
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+
+  /* 1. AUTHORITATIVE MODULE PERMISSIONS (DESKTOP + ANDROID) */
+  const ALIASES = {
+    'Pending Item': 'Pending Bills',
+    'Pending Items': 'Pending Bills',
+    'Customer Debit/Credit': 'Party Credit Memo',
+    'Customer Debit/Credit Note': 'Party Credit Memo',
+    'Vehicle Mechanism': 'Vehicle Maintenance System',
+    'Vehicle Maintenance': 'Vehicle Maintenance System',
+    'Mail': 'Gmail',
+    'Backup': 'Quick Backup',
+    'Physical Current Stock': 'Loose & Damage'
+  };
+  const ALL_MOD_NAMES = [
+    'Master', 'New Order', 'Log Billing', 'Posted Bill', 'Pending Bills',
+    'Party Credit Memo', 'Party Confirmation', 'Stock',
+    'Cheque Received with Bill No', 'Loose & Damage', 'Vehicle Option',
+    'Vehicle Maintenance System', 'All Entry in One', 'Add New User',
+    'Fiscal Year', 'Passwords & PIN', 'Quick Backup', 'Update',
+    'Settings', 'Gemini AI', 'WhatsApp', 'Gmail', 'System Reset'
+  ];
+  const BTN_TO_MOD = {
+    masterBtn: 'Master',
+    newOrderBtn: 'New Order',
+    billingTopBtn: 'Log Billing',
+    dashViewBillsBtn: 'Log Billing',
+    postedBillsDesktopBtn: 'Posted Bill',
+    pendingBillsDesktopBtn: 'Pending Bills',
+    partyCreditMemoDesktopBtn: 'Party Credit Memo',
+    partyConfirmBtn: 'Party Confirmation',
+    stockBtn: 'Stock',
+    dashStockBtn: 'Stock',
+    chequeBillBtn: 'Cheque Received with Bill No',
+    looseDamageBtn: 'Loose & Damage',
+    vehicleOptionBtn: 'Vehicle Option',
+    vehMechBtn: 'Vehicle Maintenance System',
+    allEntryInOneBtn: 'All Entry in One',
+    addUserMenuBtn: 'Add New User',
+    masterFiscalYearBtn: 'Fiscal Year',
+    passwordsMgrBtn: 'Passwords & PIN',
+    backupBtn: 'Quick Backup',
+    quickBackupBtn: 'Quick Backup',
+    updateBtn: 'Update',
+    settingsBtn: 'Settings',
+    aiCommandBtn: 'Gemini AI',
+    whatsappBtn: 'WhatsApp',
+    gmailBtn: 'Gmail',
+    systemResetBtn: 'System Reset'
+  };
+
+  window.nvIsModAllowed = function (modName) {
+    if (window._apoCurrentRole === 'master' || !Array.isArray(window._apoAllowedModules)) return true;
+    const norm = ALIASES[modName] || modName;
+    const allowed = window._apoAllowedModules.map(x => ALIASES[x] || x);
+    return allowed.includes(norm);
+  };
+
+  function enforceAllPermissionsUi() {
+    const isM = window._apoCurrentRole === 'master' || !Array.isArray(window._apoAllowedModules);
+    Object.entries(BTN_TO_MOD).forEach(([btnId, modName]) => {
+      const ok = isM || window.nvIsModAllowed(modName);
+      document.getElementById(btnId)?.classList.toggle('apo-denied', !ok);
+      document.querySelector('#quickAccessGrid [data-qa="' + btnId + '"]')?.classList.toggle('apo-denied', !ok);
+      document.querySelectorAll('.nv-srv-tile[data-sid="' + btnId + '"], #nvAndDrawer button[data-id="' + btnId + '"]').forEach(el => {
+        el.style.opacity = ok ? '' : '0.45';
+      });
+    });
+  }
+  window.applyPerms = enforceAllPermissionsUi;
+
+  /* Intercept ANY button or function call cleanly by exact module name */
+  document.addEventListener('click', e => {
+    if (window._apoCurrentRole === 'master') return;
+    const btn = e.target && e.target.closest('button');
+    if (!btn) return;
+    const key = btn.dataset?.qa || btn.dataset?.sid || btn.id || '';
+    const modName = BTN_TO_MOD[key];
+    if (modName && !window.nvIsModAllowed(modName)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      alert('\u26D4 "' + modName + '" आपके लिए Allow नहीं है — Master से संपर्क करें।');
+    }
+  }, true);
+
+  [
+    ['openLooseDamage', 'Loose & Damage'],
+    ['openLoosePouchModule', 'Loose & Damage'],
+    ['openChequeReceivedWithBill', 'Cheque Received with Bill No'],
+    ['openVehicleDieselSafe', 'Vehicle Option'],
+    ['openVehicleMaintenanceSystem', 'Vehicle Maintenance System'],
+    ['openAllEntryInOne', 'All Entry in One'],
+    ['openAddNewUser', 'Add New User'],
+    ['openFiscalYearManager', 'Fiscal Year'],
+    ['openPasswordsManager', 'Passwords & PIN'],
+    ['exportBackup', 'Quick Backup'],
+    ['restoreFullBackupFile', 'Quick Backup'],
+    ['openEnglishUpdateCenter', 'Update'],
+    ['openPartyConfirmation', 'Party Confirmation'],
+    ['openSystemReset', 'System Reset'],
+    ['openAICommand', 'Gemini AI'],
+    ['openSettings', 'Settings']
+  ].forEach(([fnName, modName]) => {
+    const orig = window[fnName];
+    if (typeof orig === 'function' && !orig._nv39Guard) {
+      const wrapped = function () {
+        if (!window.nvIsModAllowed(modName)) {
+          alert('\u26D4 "' + modName + '" आपके लिए Allow नहीं है — Master से संपर्क करें।');
+          return;
+        }
+        return orig.apply(this, arguments);
+      };
+      wrapped._nv39Guard = true;
+      window[fnName] = wrapped;
+    }
+  });
+
+  /* Upgrade Add New User modal so ALL modules (including Party Confirmation, Add New User, Quick Backup) appear cleanly as checkboxes */
+  const origAddUser = window.openAddNewUser;
+  if (typeof origAddUser === 'function' && !origAddUser._nv39Mods) {
+    window.openAddNewUser = function () {
+      const r = origAddUser.apply(this, arguments);
+      const injectMissingMods = () => {
+        const wrap = document.querySelector('.apo-user-reg-wrap');
+        if (!wrap || wrap.dataset.nv39ModUpd) return;
+        const firstChk = wrap.querySelector('.reg-mod');
+        if (!firstChk) return;
+        const grid = firstChk.closest('.grid');
+        if (!grid) return;
+        wrap.dataset.nv39ModUpd = '1';
+        ALL_MOD_NAMES.forEach(m => {
+          if (m === 'Desktop Customize') return;
+          if (!grid.querySelector('.reg-mod[value="' + m + '"]')) {
+            const lbl = document.createElement('label');
+            lbl.innerHTML = '<input type="checkbox" class="reg-mod" value="' + esc(m) + '" checked> ' + esc(m);
+            grid.appendChild(lbl);
+          }
+        });
+      };
+      setTimeout(injectMissingMods, 60);
+      setTimeout(injectMissingMods, 260);
+      return r;
+    };
+    window.openAddNewUser._nv39Mods = true;
+  }
+
+  /* 2. REAL-TIME 2.5-SECOND CLOUD SYNC (NO MANUAL UPLOAD/DOWNLOAD NEEDED, NO CLOCK SKEW BUG!) */
+  function cloudCfg39() {
+    const s = getS();
+    s.settings = s.settings || {};
+    if (!s.settings.firebaseSync) s.settings.firebaseSync = { url: '', room: 'new_vision_main', token: '', auto: false };
+    return s.settings.firebaseSync;
+  }
+  function cloudEp39(suffix) {
+    const cfg = cloudCfg39();
+    const u = String(cfg.url || '').trim().replace(/\/+$/, '');
+    const rm = String(cfg.room || 'new_vision_main').trim().replace(/[^A-Za-z0-9_-]/g, '_');
+    if (!u) return '';
+    return u + '/nv_sync/' + rm + (suffix || '') + '.json' + (cfg.token ? ('?auth=' + encodeURIComponent(cfg.token)) : '');
+  }
+
+  function applyRemoteStateSafely(remote) {
+    if (!remote || typeof remote !== 'object') return;
+    const cur = getS();
+    const localCfg = JSON.parse(JSON.stringify(cloudCfg39()));
+    const localUser = cur.currentUser;
+    const localCloudPwd = cur.settings?.cloudSyncPassword;
+
+    Object.keys(cur).forEach(k => { if (!(k in remote)) delete cur[k]; });
+    Object.assign(cur, remote);
+    cur.settings = cur.settings || {};
+    cur.settings.firebaseSync = localCfg;
+    if (localUser && window._apoSessionAuthenticated) cur.currentUser = localUser;
+    if (!cur.settings.cloudSyncPassword && localCloudPwd) cur.settings.cloudSyncPassword = localCloudPwd;
+
+    try { if (typeof state !== 'undefined') Object.assign(state, cur); } catch (e) {}
+    window.state = cur;
+    window._nvCloudPullingNow = true;
+    try { if (typeof window._nvOrigSaveFn === 'function') window._nvOrigSaveFn(); }
+    finally { setTimeout(() => { window._nvCloudPullingNow = false; }, 900); }
+
+    try { window.renderTop?.(); window.updateDashboard?.(); enforceAllPermissionsUi(); } catch (e) {}
+    /* Live-refresh open Stock / Loose & Damage / Cheque modal if open! */
+    try {
+      if (document.getElementById('nvPhysStockModal')) {
+        document.getElementById('psTabCurr')?.click();
+      }
+      if (document.getElementById('looseDamageModal')?.classList.contains('open')) {
+        document.getElementById('ldSubCa')?.classList.contains('green') && document.getElementById('ldSubCa')?.click();
+      }
+    } catch (e) {}
+  }
+
+  let syncBusy = false;
+  async function fastCloudPush() {
+    const cfg = cloudCfg39(), ep = cloudEp39('');
+    if (!ep || !cfg.auto || !navigator.onLine || localStorage.getItem('manualOffline') === '1') return;
+    if (window._nvCloudPullingNow || syncBusy) return;
+    syncBusy = true;
+    try {
+      const s = getS();
+      const rev = Date.now() + '_' + (localStorage.getItem('nv_device_uid_v34') || 'DEV');
+      s._nvCloudUpdatedAt = Date.now();
+      s._nvCloudRev = rev;
+      localStorage.setItem('nv_last_cloud_rev', rev);
+      const snap = JSON.parse(JSON.stringify(s));
+      const r = await fetch(ep, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(snap) });
+      if (r.ok) {
+        const revEp = cloudEp39('_rev');
+        if (revEp) await fetch(revEp, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rev) });
+      }
+    } catch (e) {}
+    finally { syncBusy = false; }
+  }
+
+  async function fastCloudPoll() {
+    const cfg = cloudCfg39(), revEp = cloudEp39('_rev'), ep = cloudEp39('');
+    if (!ep || !cfg.auto || !navigator.onLine || localStorage.getItem('manualOffline') === '1') return;
+    if (syncBusy || window._nvCloudPullingNow) return;
+    try {
+      const rr = await fetch(revEp + (revEp.includes('?') ? '&' : '?') + 't=' + Date.now());
+      let remRev = rr.ok ? await rr.json() : null;
+      const myRev = localStorage.getItem('nv_last_cloud_rev') || '';
+      /* Also fallback check if _rev doesn't exist yet (first time) */
+      if (remRev && remRev === myRev) return;
+
+      const r = await fetch(ep + (ep.includes('?') ? '&' : '?') + 't=' + Date.now());
+      if (!r.ok) return;
+      const remote = await r.json();
+      if (!remote || typeof remote !== 'object') return;
+
+      const effectiveRev = remote._nvCloudRev || String(remote._nvCloudUpdatedAt || '');
+      if (effectiveRev && effectiveRev !== myRev) {
+        localStorage.setItem('nv_last_cloud_rev', effectiveRev);
+        applyRemoteStateSafely(remote);
+      }
+    } catch (e) {}
+  }
+
+  /* Hook save() to push within 350ms whenever Auto Live Sync is ON */
+  const curSave = window.save;
+  if (typeof curSave === 'function' && !curSave._nv39Rt) {
+    const prevSave = window._nvOrigSaveFn || curSave;
+    window._nvOrigSaveFn = prevSave;
+    window.save = function () {
+      const r = prevSave.apply(this, arguments);
+      if (cloudCfg39().auto && !window._nvCloudPullingNow) {
+        clearTimeout(window._nvRtPushT);
+        window._nvRtPushT = setTimeout(fastCloudPush, 350);
+      }
+      return r;
+    };
+    window.save._nv39Rt = true;
+  }
+
+  /* Poll tiny 20-byte _rev every 2.5 seconds for near-instant multi-device sync! */
+  setInterval(() => {
+    if (cloudCfg39().auto && window._apoSessionAuthenticated) fastCloudPoll();
+  }, 2500);
+
+  /* 3. SMART GITHUB ONLINE UPDATE (Handles BOTH version.json URL AND direct .js URL cleanly!) */
+  const origUpd39 = window.openEnglishUpdateCenter;
+  if (typeof origUpd39 === 'function' && !origUpd39._nv39) {
+    window.openEnglishUpdateCenter = async function () {
+      const r = await origUpd39.apply(this, arguments);
+      setTimeout(() => {
+        const chkBtn = document.getElementById('updCheckOnline');
+        if (!chkBtn) return;
+        chkBtn.onclick = async function () {
+          const urlEl = document.getElementById('updUrl');
+          const url = String(urlEl?.value || '').trim();
+          const msg = document.getElementById('updOnlineMsg');
+          const act = document.getElementById('updOnlineAction');
+          if (!url) { if (msg) msg.textContent = 'Enter version.json or .js URL first.'; return; }
+          const s = getS(); s.settings = s.settings || {}; s.settings.cloudVersionUrl = url;
+          window._nvOrigSaveFn ? window._nvOrigSaveFn() : null;
+          if (msg) msg.textContent = 'Checking online update...';
+          if (act) act.innerHTML = '';
+          try {
+            const resp = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now());
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            const rawTxt = await resp.text();
+            const trimmed = rawTxt.replace(/^\uFEFF/, '').trim();
+
+            const applyLiveJsCode = (code) => {
+              new Function(code);
+              let stack = [];
+              try { stack = JSON.parse(localStorage.getItem('apo_patch_stack') || '[]'); if (!Array.isArray(stack)) stack = []; } catch (e) {}
+              stack.push({ id: 'ONLINE-' + Date.now(), addedAt: new Date().toLocaleString(), code });
+              localStorage.setItem('apo_patch_stack', JSON.stringify(stack));
+              location.reload();
+            };
+
+            if (/^\.js(\?|$)/i.test(url.slice(-10)) || !trimmed.startsWith('{')) {
+              /* User pasted a .js update file directly! Handle smoothly without JSON error! */
+              new Function(trimmed);
+              if (msg) msg.innerHTML = '\u2705 Live JS Update Ready!';
+              const pb = document.createElement('button');
+              pb.className = 'btn yellow';
+              pb.textContent = '\u26A1 Install Live JS Update (PC & Android)';
+              pb.onclick = () => applyLiveJsCode(trimmed);
+              act?.appendChild(pb);
+              return;
+            }
+
+            const info = JSON.parse(trimmed);
+            const curVer = window.appVersion || s.version || '2.6.52';
+            if (msg) msg.innerHTML = '\uD83C\uDD95 Latest Online Version: <b>v' + esc(info.version || curVer) + '</b> (Current: v' + esc(curVer) + ')';
+            if (info.patchUrl && act) {
+              const pb = document.createElement('button');
+              pb.className = 'btn yellow';
+              pb.textContent = '\u26A1 Install Live JS Update (PC & Android)';
+              pb.onclick = async () => {
+                pb.textContent = '\u23F3 Updating...';
+                const jsCode = await (await fetch(info.patchUrl + '?t=' + Date.now())).text();
+                applyLiveJsCode(jsCode.replace(/^\uFEFF/, '').trim());
+              };
+              act.appendChild(pb);
+            }
+            if (isAndroid && info.apkUrl && act) {
+              const ab = document.createElement('button');
+              ab.className = 'btn green'; ab.style.marginLeft = '6px';
+              ab.textContent = '\uD83D\uDCF1 Download Android APK';
+              ab.onclick = () => window.open(info.apkUrl, '_blank');
+              act.appendChild(ab);
+            } else if (!isAndroid && info.exeUrl && act) {
+              const eb = document.createElement('button');
+              eb.className = 'btn green'; eb.style.marginLeft = '6px';
+              eb.textContent = '\uD83D\uDCBB Download & Install PC Setup';
+              eb.onclick = () => window.apoBridge?.runUpdate?.({ url: info.exeUrl });
+              act.appendChild(eb);
+            }
+          } catch (err) {
+            if (msg) msg.textContent = '\u274C ' + err.message;
+          }
+        };
+      }, 60);
+      return r;
+    };
+    window.openEnglishUpdateCenter._nv39 = true;
+  }
+
+  /* 4. SHOW ALERT IF GMAIL OTP WEBHOOK URL IS EMPTY */
+  document.addEventListener('click', e => {
+    if (e.target && e.target.id === 'recSend') {
+      const s = getS();
+      if (!String(s.settings?.otpWebhookUrl || '').trim()) {
+        setTimeout(() => alert('\u26A0\uFE0F Auto-OTP URL (script.google.com) save nahi hai! Master → Add New User me jakar naya URL Save karein.'), 150);
+      }
+    }
+  }, true);
+
+  setTimeout(enforceAllPermissionsUi, 400);
+  const oUD39 = window.updateDashboard;
+  if (typeof oUD39 === 'function' && !oUD39._nv39Perm) {
+    window.updateDashboard = function () { const r = oUD39.apply(this, arguments); enforceAllPermissionsUi(); return r; };
+    window.updateDashboard._nv39Perm = true;
+  }
+})();
