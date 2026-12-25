@@ -1,21 +1,8 @@
 {
-    "url":  "https://raw.githubusercontent.com/newvisionnb-wq/new-vision-updates/main/New_Vision_PenDrive_Setup-2.6.60.exe",
-    "exeUrl":  "https://raw.githubusercontent.com/newvisionnb-wq/new-vision-updates/main/New_Vision_PenDrive_Setup-2.6.60.exe",
-    "android":  {
-                    "version":  "2.6.60",
-                    "apkUrl":  "https://raw.githubusercontent.com/newvisionnb-wq/new-vision-updates/main/New_Vision_Mobile_LATEST.apk"
-                },
-    "releasedAt":  "2026-12-23T00:34:18+05:45",
-    "version":  "2.6.60",
-    "latestVersion":  "2.6.60",
-    "downloadUrl":  "https://raw.githubusercontent.com/newvisionnb-wq/new-vision-updates/main/New_Vision_PenDrive_Setup-2.6.60.exe",
-    "apkUrl":  "https://raw.githubusercontent.com/newvisionnb-wq/new-vision-updates/main/New_Vision_Mobile_LATEST.apk",
-    "tag":  "G2.660",
-    "pc":  {
-               "jsUpdateUrl":  "https://raw.githubusercontent.com/newvisionnb-wq/new-vision-updates/main/New_Vision_PenDrive_Update.js",
-               "installerUrl":  "https://raw.githubusercontent.com/newvisionnb-wq/new-vision-updates/main/New_Vision_PenDrive_Setup-2.6.60.exe",
-               "version":  "2.6.60"
-           },
-    "jsUrl":  "https://raw.githubusercontent.com/newvisionnb-wq/new-vision-updates/main/New_Vision_PenDrive_Update.js",
-    "notes":  "V27.7 (2.6.60): High-contrast 3-dot button \u0026 menu in Light/Dark/System modes, menu click fix, top-right Back arrow beside min/max/close, clean V27 folder auto-open."
+    "tag":  "G2.662",
+    "version":  "2.6.62",
+    "notes":  "V29 (G2.662): Full Offline ERP (no external web link), Loose \u0026 Damage 4 Refs (Customer, Office Staff, Traffic, Temple Donation), Rate/Amount always visible, Item Wise Sales for Gate Pass, Dual AD/BS Aged A/R, 8s update timeout.",
+    "patchUrl":  "https://raw.githubusercontent.com/newvisionnb-wq/new-vision-updates/refs/heads/main/New_Vision_PenDrive_Update.js",
+    "exeUrl":  "https://github.com/newvisionnb-wq/new-vision-updates/releases/download/v2.6.62/New_Vision_PenDrive_Setup-2.6.62.exe",
+    "apkUrl":  "https://github.com/newvisionnb-wq/new-vision-updates/releases/download/v2.6.62/New_Vision_Mobile_LATEST.apk"
 }

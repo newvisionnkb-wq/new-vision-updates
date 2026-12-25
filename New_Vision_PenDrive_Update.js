@@ -1,1669 +1,1241 @@
-/* === NV_V27_MASTER_START === */
+/* New Vision All in One — V29 (2.6.62 / G2.662) Complete Offline-First ERP, L&D, Gate Pass & Dual AD/BS Ageing */
 (function () {
   'use strict';
-  if (window.__NV_V27_MASTER_VER === '2.6.60') return;
-  window.__NV_V27_MASTER_VER = '2.6.60';
-  window.appVersion = '2.6.60';
+  if (window.__NV_V29_LOADED__) return;
+  window.__NV_V29_LOADED__ = true;
 
-  const NV_VER = '2.6.60';
-  const NV_GVER = 'G2.660';
-  const NV_OTP_URL = 'https://script.google.com/macros/s/AKfycbzlCvL-NkD-OSx7zTjMZqghKPsOpEmqUc3z6eaf3itvcL_WI3RkljM8VmYdlG01uZMsFQ/exec';
-  const NV_DEFAULT_VER_URL = 'https://raw.githubusercontent.com/newvisionnb-wq/new-vision-updates/refs/heads/main/version.json';
-  const isAndroid = /Android/i.test(navigator.userAgent || '') || !!window.AndroidBridge;
+  var VER = '2.6.62';
+  var GVER = 'G2.662';
+  var DEFAULT_MANIFEST = 'https://raw.githubusercontent.com/newvisionnb-wq/new-vision-updates/refs/heads/main/version.json';
+  var REF_TYPES = ['Customer', 'Office Staff', 'Traffic', 'Temple Donation'];
+  var UOMS = ['PKT', 'POUCH', 'KG', 'LTR', 'BAG', 'CARTON', 'JAR', 'BOTTLE'];
+  var BS_MONTHS = ['Baisakh (01)','Jestha (02)','Ashadh (03)','Shrawan (04)','Bhadra (05)','Ashwin (06)','Kartik (07)','Mangsir (08)','Poush (09)','Magh (10)','Falgun (11)','Chaitra (12)'];
+  var BS_DAYS = [31,31,32,31,31,30,30,30,29,30,29,31];
+  var AD_ANCHOR = Date.UTC(2026, 11, 24); // 2026-12-24 AD === 2083-09-09 BS
+  var BS_ANCHOR = { y: 2083, m: 9, d: 9 };
 
-  try {
-    if (localStorage.getItem('nv_stack_cleaned_v') !== NV_VER) {
-      localStorage.removeItem('apo_patch_stack');
-      localStorage.removeItem('apo_live_patch');
-      localStorage.setItem('nv_stack_cleaned_v', NV_VER);
-    }
-  } catch (e) {}
+  var KEYS = {
+    coa: 'nv_v29_erp_coa',
+    journals: 'nv_v29_erp_journals',
+    gl: 'nv_v29_erp_gl',
+    audit: 'nv_v29_erp_audit',
+    pin: 'nv_v29_erp_pin',
+    ldFallback: 'nv_v29_ld_fallback',
+    syncQueue: 'nv_v29_sync_queue',
+    syncUrl: 'nv_v29_sync_url',
+    lastSync: 'nv_v29_last_sync',
+    credits: 'nv_v29_erp_ledger_adj'
+  };
 
-  function getS() {
-    try {
-      if (typeof window.getNvState === 'function') {
-        const gs = window.getNvState();
-        if (gs && typeof gs === 'object') return gs;
-      }
-      if (typeof window.state === 'object' && window.state) return window.state;
-      const evState = (0, eval)('typeof state !== "undefined" ? state : null');
-      if (evState && typeof evState === 'object') return evState;
-      if (typeof window._state === 'object' && window._state) return window._state;
-      const rawLs = localStorage.getItem('allProductOrderState') || localStorage.getItem('apo_state') || '';
-      if (rawLs && rawLs.startsWith('{')) return JSON.parse(rawLs);
-    } catch (e) {}
-    return {};
-  }
-  function doSave() {
-    try {
-      if (typeof window.nvSaveState === 'function') { window.nvSaveState(); return; }
-      if (typeof window._nvOrigSaveFn === 'function') { window._nvOrigSaveFn(); return; }
-      const evSave = (0, eval)('typeof save === "function" ? save : null');
-      if (typeof evSave === 'function') { evSave(); return; }
-      if (typeof window.save === 'function') window.save();
-    } catch (e) {}
-  }
-  function esc(v) {
-    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  }
-  function num(v) {
-    if (typeof v === 'number') return isFinite(v) ? v : 0;
-    const cleaned = String(v == null ? '' : v).replace(/[^0-9.\-]/g, '');
-    const n = parseFloat(cleaned);
-    return isFinite(n) ? n : 0;
-  }
-  function fmtAmt(v) {
-    return num(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  }
-  function fmtBal(v) {
-    const n = num(v);
-    if (Math.abs(n) < 0.005) return '<span>0.00</span>';
-    if (n < 0) return '<span style="color:#15803d;font-weight:800">Rs. ' + fmtAmt(Math.abs(n)) + ' Cr</span>';
-    return '<span style="color:#b91c1c;font-weight:800">Rs. ' + fmtAmt(n) + ' Dr</span>';
-  }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function num(v) { var n = Number(String(v == null ? '' : v).replace(/,/g,'')); return isFinite(n) ? n : 0; }
+  function money(v) { return num(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function todayAd() {
-    const d = new Date();
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    var d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
-  function yestAd() {
-    const d = new Date(); d.setDate(d.getDate() - 1);
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  function loadJ(k, fb) { try { var r = localStorage.getItem(k); return r ? JSON.parse(r) : fb; } catch (e) { return fb; } }
+  function saveJ(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+
+  function adToBs(ad) {
+    if (typeof window.adToBsApprox === 'function' && /^\d{4}-\d{2}-\d{2}$/.test(ad || '')) {
+      try { var res = window.adToBsApprox(ad); if (res && /^\d{4}-\d{2}-\d{2}$/.test(res)) return res; } catch (e) {}
+    }
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ad || '');
+    if (!m) return '';
+    var ms = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+    var delta = Math.round((ms - AD_ANCHOR) / 86400000);
+    var y = BS_ANCHOR.y, mo = BS_ANCHOR.m, d = BS_ANCHOR.d;
+    while (delta > 0) {
+      var dim = BS_DAYS[(mo - 1 + 12) % 12];
+      if (d + delta <= dim) { d += delta; delta = 0; }
+      else { delta -= (dim - d + 1); d = 1; mo++; if (mo > 12) { mo = 1; y++; } }
+    }
+    while (delta < 0) {
+      if (d + delta >= 1) { d += delta; delta = 0; }
+      else { delta += d; mo--; if (mo < 1) { mo = 12; y--; } d = BS_DAYS[(mo - 1 + 12) % 12]; }
+    }
+    return y + '-' + pad(mo) + '-' + pad(d);
   }
 
-  window.nvCmAmt = function (cm) {
-    if (!cm) return 0;
-    const candidates = [cm.total, cm.grandTotal, cm.netTotal, cm.amount, cm.creditAmount, cm.returnAmount, cm.billTotal, cm.netAmount, cm.taxableTotal, cm.subTotal];
-    for (let i = 0; i < candidates.length; i++) {
-      const val = num(candidates[i]);
-      if (val > 0) return val;
+  function bsToAd(bs) {
+    if (typeof window.bsToAd === 'function' && /^\d{4}-\d{2}-\d{2}$/.test(bs || '')) {
+      try { var res = window.bsToAd(bs); if (res && /^\d{4}-\d{2}-\d{2}$/.test(res)) return res; } catch (e) {}
     }
-    const items = Array.isArray(cm.items) ? cm.items : (Array.isArray(cm.lines) ? cm.lines : []);
-    if (items.length) {
-      const sum = items.reduce((acc, it) => {
-        if (!it) return acc;
-        return acc + num(it.amount || it.total || it.lineTotal || it.netAmount || (num(it.qty || it.quantity || 0) * num(it.rate || it.price || 0)));
-      }, 0);
-      if (sum > 0) return sum;
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(bs || '');
+    if (!m) return '';
+    var ty = +m[1], tm = +m[2], td = +m[3];
+    if (tm < 1 || tm > 12 || td < 1 || td > 32) return '';
+    var y = BS_ANCHOR.y, mo = BS_ANCHOR.m, d = BS_ANCHOR.d, days = 0, guard = 0;
+    var cmp = function () { return y !== ty ? y - ty : (mo !== tm ? mo - tm : d - td); };
+    while (cmp() < 0 && guard++ < 40000) {
+      days++; d++;
+      if (d > BS_DAYS[(mo - 1) % 12]) { d = 1; mo++; if (mo > 12) { mo = 1; y++; } }
     }
-    return 0;
-  };
-  function nvBillAmt(b) {
-    if (!b) return 0;
-    const candidates = [b.total, b.grandTotal, b.netTotal, b.billAmount, b.amount, b.grossTotal, b.payable, b.subTotal];
-    for (let i = 0; i < candidates.length; i++) {
-      const val = num(candidates[i]);
-      if (val > 0) return val;
+    while (cmp() > 0 && guard++ < 40000) {
+      days--; d--;
+      if (d < 1) { mo--; if (mo < 1) { mo = 12; y--; } d = BS_DAYS[(mo - 1) % 12]; }
     }
-    const items = Array.isArray(b.items) ? b.items : (Array.isArray(b.lines) ? b.lines : []);
-    if (items.length) {
-      const sum = items.reduce((acc, it) => {
-        if (!it) return acc;
-        return acc + num(it.amount || it.total || it.lineTotal || it.netAmount || (num(it.qty || it.quantity || 0) * num(it.rate || it.price || 0)));
-      }, 0);
-      if (sum > 0) return sum;
-    }
-    return 0;
+    var dt = new Date(AD_ANCHOR + days * 86400000);
+    return dt.getUTCFullYear() + '-' + pad(dt.getUTCMonth() + 1) + '-' + pad(dt.getUTCDate());
   }
 
-  setTimeout(() => {
+  // ---- Offline-First Sync Queue ----
+  function getSyncQueue() { return loadJ(KEYS.syncQueue, []); }
+  function logAudit(action, detail) {
+    var logs = loadJ(KEYS.audit, []);
+    logs.unshift({ ts: new Date().toISOString(), ad: todayAd(), action: action, detail: detail });
+    saveJ(KEYS.audit, logs.slice(0, 250));
+  }
+  function queueSync(entity, payload) {
+    var q = getSyncQueue();
+    q.push({ id: 'SQ-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), ts: new Date().toISOString(), entity: entity, payload: payload });
+    saveJ(KEYS.syncQueue, q);
+    updateSyncStatusBadges();
+    tryAutoSync();
+  }
+  var _syncBusy = false;
+  async function tryAutoSync(manual) {
+    var url = (localStorage.getItem(KEYS.syncUrl) || '').trim();
+    var q = getSyncQueue();
+    if (!url || !q.length || !navigator.onLine || _syncBusy) {
+      updateSyncStatusBadges();
+      return { ok: false, reason: !url ? 'local_only' : (!navigator.onLine ? 'offline' : 'idle') };
+    }
+    _syncBusy = true;
     try {
-      const s = getS();
-      if (s && typeof s === 'object') {
-        s.settings = s.settings || {};
-        s.version = NV_VER;
-        if (!s.settings.otpWebhookUrl || /YOUR_SCRIPT_ID/i.test(s.settings.otpWebhookUrl) || s.settings.otpWebhookUrl !== NV_OTP_URL) {
-          s.settings.otpWebhookUrl = NV_OTP_URL;
-        }
-        if (!s.settings.cloudVersionUrl) s.settings.cloudVersionUrl = NV_DEFAULT_VER_URL;
-      }
-    } catch (e) {}
-  }, 300);
-
-  function syncVersionText() {
-    try {
-      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
-      let node;
-      while ((node = w.nextNode())) {
-        const t = node.nodeValue;
-        if (!t) continue;
-        if (/G2\.6\d{2}|v2\.6\.(?:2[0-9]|5[0-7])\b/i.test(t)) {
-          node.nodeValue = t.replace(/G2\.6\d{2}/g, NV_GVER).replace(/v2\.6\.(?:2[0-9]|5[0-7])\b/gi, 'v' + NV_VER);
-        }
-      }
-    } catch (e) {}
-  }
-  setTimeout(syncVersionText, 400);
-  setTimeout(syncVersionText, 1500);
-
-  const BS_DATA = {
-    2075:[31,31,32,31,31,31,30,29,30,29,30,30], 2076:[31,32,31,32,31,30,30,30,29,29,30,30],
-    2077:[31,32,31,32,31,30,30,30,29,30,29,31], 2078:[31,31,31,32,31,31,30,29,30,29,30,30],
-    2079:[31,31,32,31,31,31,30,29,30,29,30,30], 2080:[31,32,31,32,31,30,30,30,29,29,30,30],
-    2081:[31,32,31,32,31,30,30,30,29,30,29,31], 2082:[31,31,32,31,31,31,30,29,30,29,30,30],
-    2083:[31,31,32,31,31,31,30,29,30,29,30,30], 2084:[31,32,31,32,31,30,30,30,29,29,30,30],
-    2085:[31,32,31,32,31,30,30,30,29,30,29,31], 2086:[31,31,32,31,31,31,30,29,30,29,30,30],
-    2087:[31,31,32,31,31,31,30,29,30,29,30,30], 2088:[31,32,31,32,31,30,30,30,29,29,30,30],
-    2089:[31,32,31,32,31,30,30,30,29,30,29,31], 2090:[31,31,32,31,31,31,30,29,30,29,30,30]
-  };
-  const BS_MONTHS = ['बैशाख','जेठ','असार','साउन','भदौ','असोज','कार्तिक','मंसिर','पुष','माघ','फागुन','चैत'];
-  const REF_AD = Date.UTC(2018, 3, 14);
-
-  function adToBs(adStr) {
-    if (!adStr || !/^\d{4}-\d{2}-\d{2}$/.test(adStr)) return '';
-    const p = adStr.split('-').map(Number);
-    let days = Math.round((Date.UTC(p[0], p[1] - 1, p[2]) - REF_AD) / 86400000);
-    if (days < 0) return '';
-    let by = 2075;
-    while (BS_DATA[by]) {
-      const yrDays = BS_DATA[by].reduce((a, b) => a + b, 0);
-      if (days < yrDays) break;
-      days -= yrDays; by++;
-    }
-    if (!BS_DATA[by]) return '';
-    let bm = 0;
-    while (bm < 12 && days >= BS_DATA[by][bm]) { days -= BS_DATA[by][bm]; bm++; }
-    return by + '-' + String(bm + 1).padStart(2, '0') + '-' + String(days + 1).padStart(2, '0');
-  }
-  function bsToAd(bsStr) {
-    if (!bsStr || !/^\d{4}-\d{2}-\d{2}$/.test(bsStr)) return '';
-    const p = bsStr.split('-').map(Number);
-    const by = p[0], bm = p[1], bd = p[2];
-    if (!BS_DATA[by] || bm < 1 || bm > 12 || bd < 1 || bd > BS_DATA[by][bm - 1]) return '';
-    let days = 0;
-    for (let y = 2075; y < by; y++) { if (!BS_DATA[y]) return ''; days += BS_DATA[y].reduce((a, b) => a + b, 0); }
-    for (let m = 0; m < bm - 1; m++) days += BS_DATA[by][m];
-    days += (bd - 1);
-    const d = new Date(REF_AD + days * 86400000);
-    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
-  }
-  window.nvAdToBs = adToBs;
-  window.nvBsToAd = bsToAd;
-
-  function openNepaliPicker(anchorEl, currentBs, onSelect) {
-    document.getElementById('nvNepCalPop')?.remove();
-    const cur = (currentBs && /^\d{4}-\d{2}-\d{2}$/.test(currentBs)) ? currentBs.split('-').map(Number) : (adToBs(todayAd()) || '2083-09-07').split('-').map(Number);
-    let vy = BS_DATA[cur[0]] ? cur[0] : 2083;
-    let vm = cur[1] - 1;
-    const pop = document.createElement('div');
-    pop.id = 'nvNepCalPop';
-    pop.style.cssText = 'position:fixed;z-index:999999;background:#fff;border:1px solid #94a3b8;border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.25);padding:10px;width:258px;font-family:inherit;color:#0f172a;';
-    const r = anchorEl.getBoundingClientRect();
-    pop.style.top = Math.min(window.innerHeight - 290, r.bottom + 4) + 'px';
-    pop.style.left = Math.max(8, Math.min(window.innerWidth - 270, r.left)) + 'px';
-    function renderCal() {
-      const mDays = (BS_DATA[vy] && BS_DATA[vy][vm]) || 30;
-      const firstAd = bsToAd(vy + '-' + String(vm + 1).padStart(2, '0') + '-01');
-      const startWd = firstAd ? new Date(firstAd + 'T00:00:00').getDay() : 0;
-      let cells = '';
-      for (let i = 0; i < startWd; i++) cells += '<span></span>';
-      for (let d = 1; d <= mDays; d++) {
-        const val = vy + '-' + String(vm + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
-        const active = val === currentBs;
-        cells += '<button type="button" data-bs="' + val + '" style="border:none;border-radius:6px;padding:4px 0;cursor:pointer;font-size:12px;background:' + (active ? '#16a34a' : '#f1f5f9') + ';color:' + (active ? '#fff' : '#0f172a') + ';font-weight:' + (active ? '700' : '500') + '">' + d + '</button>';
-      }
-      pop.innerHTML =
-        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
-          '<button type="button" id="nvCalPrev" style="border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:2px 8px;cursor:pointer">◀</button>' +
-          '<b style="font-size:13px">' + BS_MONTHS[vm] + ' ' + vy + '</b>' +
-          '<button type="button" id="nvCalNext" style="border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:2px 8px;cursor:pointer">▶</button>' +
-        '</div>' +
-        '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;font-size:11px;text-align:center;color:#64748b;margin-bottom:4px"><span>आ</span><span>सो</span><span>मं</span><span>बु</span><span>बि</span><span>शु</span><span>श</span></div>' +
-        '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px">' + cells + '</div>' +
-        '<div style="display:flex;justify-content:space-between;margin-top:8px"><button type="button" id="nvCalToday" style="border:none;background:#0284c7;color:#fff;border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer">आज</button><button type="button" id="nvCalClose" style="border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer">बन्द</button></div>';
-      pop.querySelector('#nvCalPrev').onclick = () => { vm--; if (vm < 0) { vm = 11; if (BS_DATA[vy - 1]) vy--; } renderCal(); };
-      pop.querySelector('#nvCalNext').onclick = () => { vm++; if (vm > 11) { vm = 0; if (BS_DATA[vy + 1]) vy++; } renderCal(); };
-      pop.querySelector('#nvCalToday').onclick = () => { const tb = adToBs(todayAd()); onSelect(tb); pop.remove(); };
-      pop.querySelector('#nvCalClose').onclick = () => pop.remove();
-      pop.querySelectorAll('[data-bs]').forEach(b => b.onclick = () => { onSelect(b.dataset.bs); pop.remove(); });
-    }
-    renderCal();
-    document.body.appendChild(pop);
-    setTimeout(() => {
-      const outside = (ev) => { if (!pop.contains(ev.target) && ev.target !== anchorEl) { pop.remove(); document.removeEventListener('mousedown', outside); } };
-      document.addEventListener('mousedown', outside);
-    }, 30);
-  }
-
-  function makeBsBoxHtml(id, placeholder) {
-    return '<span style="position:relative;display:inline-flex;align-items:center">' +
-      '<input id="' + id + '" type="text" placeholder="' + (placeholder || 'YYYY-MM-DD') + '" style="width:118px;padding:4px 24px 4px 6px;border:1px solid #94a3b8;border-radius:6px;font-size:12px;background:#fff">' +
-      '<button type="button" data-bspick="' + id + '" title="Nepali Calendar" style="position:absolute;right:3px;border:none;background:transparent;cursor:pointer;font-size:13px;padding:0;line-height:1">📅</button>' +
-    '</span>';
-  }
-  function bindAdBsPair(adId, bsId, onChange) {
-    const adEl = document.getElementById(adId), bsEl = document.getElementById(bsId);
-    if (!adEl || !bsEl) return;
-    adEl.onchange = () => { bsEl.value = adEl.value ? adToBs(adEl.value) : ''; if (onChange) onChange(); };
-    bsEl.onchange = () => { const v = bsEl.value.trim(); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) adEl.value = bsToAd(v) || adEl.value; if (onChange) onChange(); };
-    const btn = bsEl.parentElement && bsEl.parentElement.querySelector('[data-bspick="' + bsId + '"]');
-    if (btn) btn.onclick = (e) => {
-      e.preventDefault(); e.stopPropagation();
-      openNepaliPicker(bsEl, bsEl.value.trim(), (pickedBs) => {
-        bsEl.value = pickedBs;
-        const conv = bsToAd(pickedBs);
-        if (conv) adEl.value = conv;
-        if (onChange) onChange();
+      var ac = new AbortController();
+      var tm = setTimeout(function () { ac.abort(); }, 8000);
+      var r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ app: 'New Vision All in One', version: VER, exportedAt: new Date().toISOString(), items: q }),
+        signal: ac.signal
       });
+      clearTimeout(tm);
+      if (r.ok) {
+        saveJ(KEYS.syncQueue, []);
+        localStorage.setItem(KEYS.lastSync, new Date().toISOString());
+        logAudit('SYNC', 'Synced ' + q.length + ' record(s) to Data Center');
+        updateSyncStatusBadges();
+        return { ok: true, count: q.length };
+      }
+      throw new Error('HTTP ' + r.status);
+    } catch (e) {
+      if (manual) logAudit('SYNC_ERR', 'Kept locally: ' + (e.message || e));
+      updateSyncStatusBadges();
+      return { ok: false, reason: e.message || 'error' };
+    } finally {
+      _syncBusy = false;
+    }
+  }
+  function getSyncBadgeText() {
+    var q = getSyncQueue().length;
+    var url = (localStorage.getItem(KEYS.syncUrl) || '').trim();
+    if (!navigator.onLine) return 'Offline · Local Saved' + (q ? ' (' + q + ' queued)' : '');
+    if (!url) return 'Online · Computer Saved' + (q ? ' (' + q + ' local)' : '');
+    return q ? ('Sync Pending (' + q + ')') : 'Online · Synced';
+  }
+  function updateSyncStatusBadges() {
+    var txt = getSyncBadgeText();
+    var els = document.querySelectorAll('.nv29-sync-badge');
+    for (var i = 0; i < els.length; i++) {
+      els[i].textContent = txt;
+      els[i].style.background = !navigator.onLine ? '#fef3c7' : '#dcfce7';
+      els[i].style.color = !navigator.onLine ? '#92400e' : '#166534';
+    }
+  }
+  window.addEventListener('online', function () { updateSyncStatusBadges(); tryAutoSync(false); });
+  window.addEventListener('offline', function () { updateSyncStatusBadges(); });
+
+  // ---- Main App State Bridge ----
+  function getS() {
+    try { return (typeof window.getNvState === 'function' ? window.getNvState() : null) || (typeof state !== 'undefined' ? state : null) || {}; } catch (e) { return {}; }
+  }
+  function saveS() {
+    try { if (typeof window.nvSaveState === 'function') window.nvSaveState(); else if (typeof save === 'function') save(); } catch (e) {}
+  }
+  function getCompany() {
+    var s = getS();
+    var list = Array.isArray(s.companies) ? s.companies : [];
+    var c = list.find(function (x) { return x.code === s.companyName || x.name === s.companyName; }) || list[0] || {};
+    return {
+      name: c.name || s.companyName || 'New Vision All in One',
+      address: c.address || '',
+      phone: c.phone || '',
+      pan: c.pan || ''
     };
   }
+  function getObjAmt(o) {
+    if (!o) return 0;
+    var cands = [o._billAmount, o.grandTotal, o.totalAmount, o.netAmount, o.netTotal, o.billAmount, o.total, o.amount];
+    for (var i = 0; i < cands.length; i++) {
+      var n = num(cands[i]);
+      if (n > 0) return n;
+    }
+    if (Array.isArray(o.items)) {
+      var sum = 0;
+      o.items.forEach(function (it) {
+        var ln = num(it.amount || it.total || (num(it.shipped || it.qty) * num(it.rate || it.price)));
+        sum += ln;
+      });
+      if (sum > 0) return sum;
+    }
+    return 0;
+  }
 
-  if (!document.getElementById('nvV27Style')) {
-    const st = document.createElement('style');
-    st.id = 'nvV27Style';
-    st.textContent =
-      '.nv-cle-tab{padding:5px 10px;border-radius:7px;border:1px solid #cbd5e1;background:#f8fafc;color:#1e293b;font-size:12px;font-weight:700;cursor:pointer;}' +
-      '.nv-cle-tab.active{background:#0284c7;border-color:#0284c7;color:#fff;}' +
-      '.nv-dot-btn{border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:2px 7px;font-weight:900;cursor:pointer;line-height:1.1;}' +
-      '.nv-dot-btn:hover{background:#e2e8f0;}' +
-      '#colBankSingle{width:100%;padding:6px 10px;border:1px solid #94a3b8;border-radius:8px;background:#fff;font-size:13px;}' +
-      '.nv-upd-tab{padding:6px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#334155;font-size:12px;font-weight:700;cursor:pointer;}' +
-      '.nv-upd-tab.active{background:#fff;border-color:#0f172a;color:#0f172a;box-shadow:0 1px 3px rgba(0,0,0,.1);}' +
-      '.nv-prog-track{height:12px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:8px 0 4px;}' +
-      '.nv-prog-fill{height:100%;width:0%;background:#15803d;transition:width .2s ease;border-radius:999px;}' +
-      '.nv-prog-ticks{display:flex;justify-content:space-between;font-size:11px;color:#64748b;font-weight:600;}' +
-      '.nv-upd-ready{display:none;margin-top:10px;padding:10px 14px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;align-items:center;justify-content:space-between;gap:10px;color:#065f46;font-size:13px;font-weight:600;}' +
-      '.nv-upd-ready.show{display:flex;}';
+  function getLdList() {
+    var s = getS();
+    if (Array.isArray(s.looseDamageEntries)) return s.looseDamageEntries;
+    return loadJ(KEYS.ldFallback, []);
+  }
+  function saveLdList(list) {
+    var s = getS();
+    if (s && typeof s === 'object') {
+      s.looseDamageEntries = list;
+      saveS();
+    }
+    saveJ(KEYS.ldFallback, list);
+  }
+  function addLdRecord(rec) {
+    var list = getLdList().slice();
+    list.unshift(rec);
+    saveLdList(list);
+    logAudit('L&D', 'Saved ' + (rec.ldNo || rec.id) + ' (' + (rec.partyMode || rec.store) + ' - ' + rec.name + ') Rs. ' + money(rec.total));
+    queueSync('loose_damage', rec);
+    try { if (typeof window.renderLooseDamage === 'function') window.renderLooseDamage(); } catch (e) {}
+  }
+
+  // ---- Seed ERP Chart of Accounts ----
+  var DEFAULT_COA = [
+    { code:'1100', name:'Cash in Hand', category:'Asset', normal:'Dr', openDr:0, openCr:0 },
+    { code:'1120', name:'Bank Account', category:'Asset', normal:'Dr', openDr:0, openCr:0 },
+    { code:'1200', name:'Accounts Receivable (Customers)', category:'Asset', normal:'Dr', openDr:0, openCr:0 },
+    { code:'1300', name:'Inventory / Stock', category:'Asset', normal:'Dr', openDr:0, openCr:0 },
+    { code:'1400', name:'VAT Receivable (Input 13%)', category:'Asset', normal:'Dr', openDr:0, openCr:0 },
+    { code:'2100', name:'Accounts Payable (Vendors)', category:'Liability', normal:'Cr', openDr:0, openCr:0 },
+    { code:'2200', name:'VAT Payable (Output 13%)', category:'Liability', normal:'Cr', openDr:0, openCr:0 },
+    { code:'3100', name:'Owner Capital / Equity', category:'Equity', normal:'Cr', openDr:0, openCr:0 },
+    { code:'4100', name:'Sales Revenue', category:'Revenue', normal:'Cr', openDr:0, openCr:0 },
+    { code:'4200', name:'Sales Returns / Credit Memo', category:'Revenue', normal:'Dr', openDr:0, openCr:0 },
+    { code:'5100', name:'Purchases / COGS', category:'Expense', normal:'Dr', openDr:0, openCr:0 },
+    { code:'5500', name:'Loose & Damage Expense', category:'Expense', normal:'Dr', openDr:0, openCr:0 },
+    { code:'5600', name:'Temple Donation / Traffic Expense', category:'Expense', normal:'Dr', openDr:0, openCr:0 },
+    { code:'5800', name:'General & Vehicle Expense', category:'Expense', normal:'Dr', openDr:0, openCr:0 }
+  ];
+  function getCoa() { return loadJ(KEYS.coa, DEFAULT_COA); }
+  function getGl() { return loadJ(KEYS.gl, []); }
+  function postGlEntry(header, lines) {
+    var gl = getGl();
+    var dr = 0, cr = 0;
+    lines.forEach(function (l) { dr += num(l.debit); cr += num(l.credit); });
+    if (Math.abs(dr - cr) > 0.01) throw new Error('Debit (' + dr.toFixed(2) + ') must equal Credit (' + cr.toFixed(2) + ')!');
+    var nextNo = gl.length ? Math.max.apply(null, gl.map(function (x) { return num(x.entryNo); })) + 1 : 1;
+    lines.forEach(function (l) {
+      if (num(l.debit) === 0 && num(l.credit) === 0) return;
+      gl.unshift({
+        id: 'GL-' + nextNo + '-' + Math.random().toString(36).slice(2, 5),
+        entryNo: nextNo,
+        dateAd: header.dateAd || todayAd(),
+        dateBs: header.dateBs || adToBs(header.dateAd || todayAd()),
+        voucherNo: header.voucherNo || ('JV-' + nextNo),
+        voucherType: header.voucherType || 'Journal',
+        accountCode: l.accountCode,
+        accountName: l.accountName || '',
+        party: l.party || header.party || '',
+        description: l.description || header.narration || '',
+        debit: num(l.debit),
+        credit: num(l.credit)
+      });
+    });
+    saveJ(KEYS.gl, gl);
+    logAudit('GL_POST', (header.voucherNo || '') + ' (' + header.voucherType + ') Dr/Cr ' + money(dr));
+    queueSync('gl_voucher', { header: header, lines: lines });
+  }
+
+  // ---- CSS (Crisp light-mode inputs, zero dark-mode black date boxes, zero floating bottom bar) ----
+  function injectStyles() {
+    if (document.getElementById('nv29-styles')) return;
+    var st = document.createElement('style');
+    st.id = 'nv29-styles';
+    st.textContent = [
+      '#nv-v28-bar{display:none!important}',
+      '.nv29-overlay{position:fixed;inset:0;z-index:290000;background:rgba(15,23,42,.58);display:flex;align-items:center;justify-content:center;padding:8px;font-family:"Segoe UI",system-ui,sans-serif;color:#0f172a;color-scheme:light!important}',
+      '.nv29-win{width:min(1360px,98vw);height:min(94vh,920px);background:#f8fafc;color:#0f172a;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 24px 60px rgba(0,0,0,.38);display:flex;flex-direction:column;overflow:hidden;color-scheme:light!important}',
+      '.nv29-win.nv29-max{width:99.5vw!important;height:98.5vh!important;border-radius:4px}',
+      '.nv29-win.nv29-min{height:auto!important;width:min(680px,96vw)!important}',
+      '.nv29-win.nv29-min .nv29-body,.nv29-win.nv29-min .nv29-tabs{display:none!important}',
+      '.nv29-head{background:#005a64;color:#fff;padding:8px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-shrink:0}',
+      '.nv29-head h3{margin:0;font-size:14px;font-weight:700;display:flex;align-items:center;gap:8px}',
+      '.nv29-wbtns{display:flex;align-items:center;gap:5px}',
+      '.nv29-wbtns button{height:26px;min-width:28px;padding:0 8px;border:1px solid rgba(255,255,255,.35);border-radius:5px;background:rgba(255,255,255,.15);color:#fff;font-size:12px;font-weight:700;cursor:pointer}',
+      '.nv29-wbtns button:hover{background:rgba(255,255,255,.28)}',
+      '.nv29-tabs{background:#ffffff;border-bottom:1px solid #cbd5e1;padding:6px 10px;display:flex;flex-wrap:wrap;gap:5px;flex-shrink:0}',
+      '.nv29-tab{height:30px;padding:0 11px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;color:#1e293b;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap}',
+      '.nv29-tab.active{background:#005a64;color:#fff;border-color:#005a64}',
+      '.nv29-body{flex:1;overflow:auto;padding:12px;background:#f1f5f9;color:#0f172a}',
+      '.nv29-card{background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin-bottom:10px;color:#0f172a}',
+      '.nv29-win input,.nv29-win select,.nv29-win textarea{background:#ffffff!important;color:#0f172a!important;border:1px solid #94a3b8!important;border-radius:5px!important;height:30px;padding:0 7px;font-size:12px;color-scheme:light!important;box-sizing:border-box}',
+      '.nv29-win input[type="date"]::-webkit-calendar-picker-indicator{filter:none!important;cursor:pointer}',
+      '.nv29-win table{width:100%;border-collapse:collapse;font-size:11.5px;background:#fff}',
+      '.nv29-win th,.nv29-win td{border:1px solid #cbd5e1;padding:5px 7px;text-align:left;color:#0f172a}',
+      '.nv29-win th{background:#e2e8f0;font-weight:700;color:#0f172a}',
+      '.nv29-r{text-align:right!important;font-variant-numeric:tabular-nums}',
+      '.nv29-btn{height:30px;padding:0 12px;border:1px solid #0f766e;border-radius:5px;background:#0f766e;color:#fff;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap}',
+      '.nv29-btn.sec{background:#fff;color:#0f172a;border-color:#94a3b8}',
+      '.nv29-btn.blue{background:#1d4ed8;border-color:#1d4ed8;color:#fff}',
+      '.nv29-btn.green{background:#15803d;border-color:#15803d;color:#fff}',
+      '.nv29-btn.red{background:#b91c1c;border-color:#b91c1c;color:#fff}',
+      '.nv29-btn.sm{height:24px;padding:0 7px;font-size:11px}',
+      '.nv29-grid{display:grid;gap:8px;align-items:end}',
+      '.nv29-dual{display:grid;grid-template-columns:1fr 1fr;gap:4px;position:relative}',
+      '.nv29-dbox{position:relative;display:flex;align-items:center}',
+      '.nv29-dbox input{width:100%;padding-right:26px!important;font-family:Consolas,monospace;font-size:11.5px}',
+      '.nv29-dico{position:absolute;right:3px;top:3px;height:24px;width:22px;border:0;background:transparent;cursor:pointer;font-size:13px;padding:0;line-height:1}',
+      '.nv29-bspop{position:fixed;z-index:399999;width:248px;background:#fff;border:1px solid #64748b;border-radius:8px;box-shadow:0 14px 36px rgba(0,0,0,.35);padding:8px;color:#0f172a;font-family:"Segoe UI",sans-serif;color-scheme:light}',
+      '.nv29-bsgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-top:6px}',
+      '.nv29-bsgrid button{height:26px;border:1px solid #e2e8f0;background:#f8fafc;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;color:#0f172a}',
+      '.nv29-bsgrid button:hover,.nv29-bsgrid button.sel{background:#d97706;color:#fff;border-color:#d97706}',
+      '.nv29-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-bottom:12px}',
+      '.nv29-kpi-box{background:#fff;border:1px solid #cbd5e1;border-left:4px solid #005a64;border-radius:7px;padding:10px 12px}',
+      '.nv29-kpi-box small{display:block;font-size:11px;color:#475569;font-weight:600}',
+      '.nv29-kpi-box b{display:block;font-size:18px;color:#0f172a;margin-top:3px;font-variant-numeric:tabular-nums}',
+      '.nv29-sync-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:#dcfce7;color:#166534}',
+      '.nv29-note{padding:7px 10px;border-radius:6px;background:#e0f2fe;border:1px solid #7dd3fc;color:#0c4a6e;font-size:12px;font-weight:600;margin-bottom:8px}',
+      '.nv29-err{padding:7px 10px;border-radius:6px;background:#fee2e2;border:1px solid #fca5a5;color:#991b1b;font-size:12px;font-weight:600;margin-bottom:8px}',
+      '.nv29-qa-erp{background:#e6f4f1!important;border:1px solid #0f766e!important}',
+      '.nv29-qa-age{background:#eff6ff!important;border:1px solid #1d4ed8!important}',
+      '.nv29-ld-gp-btn{background:#047857!important;color:#fff!important;border:0!important;font-weight:700!important}'
+    ].join('\n');
     document.head.appendChild(st);
   }
 
-  const origFetchOtp = window.fetch;
-  window.fetch = function (url, opts) {
-    const u = String(url || '');
-    if (u.includes('script.google.com/macros/s/') && opts && opts.body) {
-      try {
-        const parsed = typeof opts.body === 'string' ? JSON.parse(opts.body) : null;
-        if (parsed && parsed.to && parsed.otp) {
-          const targetUrl = u || NV_OTP_URL;
-          if (typeof window.nvSendOtpWebhook === 'function') {
-            return window.nvSendOtpWebhook(targetUrl, parsed.to, parsed.otp).then((res) => {
-              const ok = !!(res && res.ok);
-              return new Response(JSON.stringify(res || { ok: false }), { status: ok ? 200 : 500, headers: { 'Content-Type': 'application/json' } });
-            });
-          }
-          return origFetchOtp.call(this, targetUrl, {
-            method: 'POST',
-            redirect: 'follow',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ to: parsed.to, otp: parsed.otp, app: 'New Vision All in One', version: NV_VER })
-          });
-        }
-      } catch (e) {}
-    }
-    return origFetchOtp.apply(this, arguments);
-  };
+  // ---- Interactive Nepali BS Calendar Popup ----
+  function openBsPopup(anchorEl, currentBs, onPick) {
+    var old = document.getElementById('nv29BsPop');
+    if (old) old.remove();
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(currentBs || adToBs(todayAd()));
+    var py = m ? +m[1] : BS_ANCHOR.y;
+    var pm = m ? +m[2] : BS_ANCHOR.m;
+    var selD = m ? +m[3] : BS_ANCHOR.d;
 
-  window.openEnglishUpdateCenter = async function () {
-    document.querySelectorAll('.apo-upd-center').forEach(x => x.remove());
-    const s = getS(); s.settings = s.settings || {};
-    const curVer = window.appVersion || NV_VER;
-    let stack = [];
-    try { stack = JSON.parse(localStorage.getItem('apo_patch_stack') || '[]'); if (!Array.isArray(stack)) stack = []; } catch (e) { stack = []; }
-    const savedUrl = s.settings.cloudVersionUrl || NV_DEFAULT_VER_URL;
+    var pop = document.createElement('div');
+    pop.id = 'nv29BsPop';
+    pop.className = 'nv29-bspop';
+    var rect = anchorEl.getBoundingClientRect();
+    pop.style.left = Math.min(window.innerWidth - 260, Math.max(8, rect.left - 180)) + 'px';
+    pop.style.top = Math.min(window.innerHeight - 270, rect.bottom + 4) + 'px';
 
-    const b = document.createElement('div');
-    b.className = 'apo-admin-box apo-upd-center';
-    b.style.zIndex = '280000';
-    b.innerHTML =
-      '<div class="apo-card wide" style="max-width:920px;max-height:92vh;overflow:auto">' +
-        '<div class="section-head" style="align-items:flex-start;flex-wrap:wrap;gap:8px">' +
-          '<div>' +
-            '<h2 style="margin:0">Online Update Center</h2>' +
-            '<div class="hint">Live 0% to 100% progress bar with explicit Install and Restart workflow (PC &amp; Android) • Version: <b>v' + esc(curVer) + '</b> • Active Updates: <b id="nvActUpdCnt">' + stack.length + '</b></div>' +
-          '</div>' +
-          '<div style="display:flex;gap:6px;align-items:center">' +
-            '<button type="button" class="nv-upd-tab' + (!isAndroid ? ' active' : '') + '" id="nvTabPc">💻 PC Desktop</button>' +
-            '<button type="button" class="nv-upd-tab' + (isAndroid ? ' active' : '') + '" id="nvTabAnd">📱 Android APK</button>' +
-            '<button type="button" class="btn secondary small" id="updClose">✕</button>' +
-          '</div>' +
-        '</div>' +
-
-        '<div class="panel" style="box-shadow:none;margin-top:8px">' +
-          '<div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px">' +
-            '<div>' +
-              '<h3 id="nvUpdTitle" style="margin:0">1. ' + (isAndroid ? 'New Vision Mobile · In-App APK Updater' : 'New Vision PC Desktop · Online Updater') + '</h3>' +
-              '<div id="nvUpdSub" class="hint">' + (isAndroid ? 'Downloads directly inside the app screen with an Install APK button instead of hiding in notifications.' : 'Downloads &amp; installs PC Setup or Live JS cleanly — restarts app only (never PC).') + '</div>' +
-            '</div>' +
-            '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-              '<button type="button" class="btn secondary" id="nvUpdUploadBtn">⬆ Upload Update</button>' +
-              '<button type="button" class="btn" id="updCheckOnline" style="background:#1d4ed8;color:#fff;font-weight:700">⬇ Download &amp; Install</button>' +
-            '</div>' +
-          '</div>' +
-          '<div style="display:flex;gap:6px;margin-top:10px;align-items:center">' +
-            '<input id="updUrl" value="' + esc(savedUrl) + '" placeholder="https://.../version.json" style="flex:1;padding:6px 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:12px">' +
-            '<button type="button" class="btn secondary small" id="updSaveUrl">Save URL</button>' +
-          '</div>' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:13px;font-weight:700">' +
-            '<span id="updOnlineMsg">Ready — Click Download &amp; Install</span>' +
-            '<span id="nvUpdPct">0%</span>' +
-          '</div>' +
-          '<div class="nv-prog-track"><div class="nv-prog-fill" id="nvUpdBarFill"></div></div>' +
-          '<div class="nv-prog-ticks"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div>' +
-          '<div class="nv-upd-ready" id="nvUpdReadyBox">' +
-            '<span id="nvUpdReadyTxt">✅ Ready to install.</span>' +
-            '<button type="button" class="btn" id="nvUpdActionBtn" style="background:#064e3b;color:#fff;font-weight:700;padding:8px 16px;border-radius:8px;white-space:nowrap">Install</button>' +
-          '</div>' +
-          '<div id="updOnlineAction" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px"></div>' +
-        '</div>' +
-
-        '<div class="panel" style="margin-top:10px;box-shadow:none">' +
-          '<h3 style="margin-top:0">2. Install Update From File (.exe / .apk)</h3>' +
-          '<div class="form-actions" style="justify-content:flex-start;flex-wrap:wrap;gap:8px">' +
-            '<input id="updExeFile" type="file" accept=".exe,.apk">' +
-            '<button type="button" class="btn green" id="updRunExe">🚀 Install &amp; Restart App Only</button>' +
-          '</div>' +
-        '</div>' +
-
-        '<div class="panel" style="margin-top:10px;box-shadow:none">' +
-          '<h3 style="margin-top:0">3. Instant Code Patch Update (.js File OR Copy-Paste Box)</h3>' +
-          '<div class="hint">नया अपडेट पुराने पैच को <b>रिप्लेस</b> करेगा (ऊपर नहीं थोपेगा)। आप फाइल चुन सकते हैं या नीचे कोड सीधे <b>Copy-Paste</b> कर सकते हैं। आपका डेटा 100% सुरक्षित रहेगा।</div>' +
-          '<div class="field" style="margin-top:6px"><label>Load .js Patch File</label><input id="updJsFile" type="file" accept=".js"></div>' +
-          '<div class="field" style="margin-top:6px"><label>Or Paste New Update JS Code Here</label>' +
-            '<textarea id="updJsPaste" rows="5" placeholder="Paste New Vision JS Update Code Here..." style="width:100%;font-family:Consolas,monospace;font-size:12px;padding:8px;border:1px solid #94a3b8;border-radius:8px;background:#fff"></textarea>' +
-          '</div>' +
-          '<div class="form-actions" style="justify-content:flex-start;flex-wrap:wrap;gap:8px;margin-top:8px">' +
-            '<button type="button" class="btn secondary" id="nvClearPatches">🗑 Clear Old Patches</button>' +
-            '<button type="button" class="btn" id="nvApplyJsCode" style="background:#2563eb;color:#fff;font-weight:700">⚡ Apply Code Update &amp; Restart App Only</button>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
-    document.body.appendChild(b);
-
-    let mode = isAndroid ? 'android' : 'pc';
-    const setBar = (pct, msgTxt) => {
-      const p = Math.max(0, Math.min(100, Math.round(pct || 0)));
-      const f = b.querySelector('#nvUpdBarFill');
-      const pt = b.querySelector('#nvUpdPct');
-      const mt = b.querySelector('#updOnlineMsg');
-      if (f) f.style.width = p + '%';
-      if (pt) pt.textContent = p + '%';
-      if (mt && msgTxt) mt.textContent = msgTxt;
-    };
-    const showReady = (text, btnLabel, onClick) => {
-      const box = b.querySelector('#nvUpdReadyBox');
-      const txt = b.querySelector('#nvUpdReadyTxt');
-      const btn = b.querySelector('#nvUpdActionBtn');
-      if (!box || !txt || !btn) return;
-      txt.textContent = text;
-      btn.textContent = btnLabel;
-      btn.onclick = onClick;
-      box.classList.add('show');
-    };
-    const hideReady = () => b.querySelector('#nvUpdReadyBox')?.classList.remove('show');
-    const restartOnly = () => {
-      if (typeof window.nvRestartAppOnly === 'function') window.nvRestartAppOnly();
-      else location.reload();
-    };
-    const replaceLivePatch = (code) => {
-      new Function(code);
-      localStorage.setItem('apo_patch_stack', JSON.stringify([{ id: 'LIVE-' + NV_VER + '-' + Date.now(), addedAt: new Date().toLocaleString(), code }]));
-      localStorage.removeItem('apo_live_patch');
-      const cnt = b.querySelector('#nvActUpdCnt'); if (cnt) cnt.textContent = '1';
-      setBar(100, 'Live JS Installed (100%) — Restart App Only');
-      showReady('✅ Live JS update installed cleanly. Click to restart app only (PC will NOT restart).', '↻ Restart App Only', restartOnly);
-    };
-
-    const switchTab = (m) => {
-      mode = m;
-      hideReady();
-      b.querySelector('#updOnlineAction').innerHTML = '';
-      b.querySelector('#nvTabPc').classList.toggle('active', m === 'pc');
-      b.querySelector('#nvTabAnd').classList.toggle('active', m === 'android');
-      b.querySelector('#nvUpdTitle').textContent = m === 'android'
-        ? '1. New Vision Mobile · In-App APK Updater'
-        : '1. New Vision PC Desktop · Online Updater';
-      b.querySelector('#nvUpdSub').textContent = m === 'android'
-        ? 'Downloads directly inside the app screen with an Install APK button instead of hiding in notifications.'
-        : 'Downloads & installs PC Setup or Live JS cleanly — restarts app only (never PC).';
-      setBar(0, 'Ready — Click Download & Install');
-    };
-    b.querySelector('#nvTabPc').onclick = () => switchTab('pc');
-    b.querySelector('#nvTabAnd').onclick = () => switchTab('android');
-
-    b.querySelector('#updClose').onclick = () => b.remove();
-    b.querySelector('#nvUpdUploadBtn').onclick = () => b.querySelector('#updExeFile').click();
-    b.querySelector('#updSaveUrl').onclick = () => {
-      s.settings.cloudVersionUrl = b.querySelector('#updUrl').value.trim();
-      doSave();
-      setBar(0, '✅ URL Saved.');
-    };
-    b.querySelector('#nvClearPatches').onclick = () => {
-      localStorage.removeItem('apo_patch_stack');
-      localStorage.removeItem('apo_live_patch');
-      b.querySelector('#nvActUpdCnt').textContent = '0';
-      setBar(100, '✅ Old patches cleared.');
-      showReady('Old stacked patches removed cleanly. Restart app only to apply.', '↻ Restart App Only', restartOnly);
-    };
-    b.querySelector('#updJsFile').onchange = async (e) => {
-      const f = e.target.files && e.target.files[0];
-      if (!f) return;
-      b.querySelector('#updJsPaste').value = (await f.text()).replace(/^\uFEFF/, '').trim();
-    };
-    b.querySelector('#nvApplyJsCode').onclick = async () => {
-      let code = b.querySelector('#updJsPaste').value.replace(/^\uFEFF/, '').trim();
-      const inp = b.querySelector('#updJsFile');
-      if (!code && inp.files && inp.files[0]) code = (await inp.files[0].text()).replace(/^\uFEFF/, '').trim();
-      if (!code) return alert('Please select a .js file OR paste JS code into the box!');
-      try { replaceLivePatch(code); } catch (err) { alert('❌ Invalid JS code: ' + err.message); }
-    };
-    b.querySelector('#updRunExe').onclick = async () => {
-      const inp = b.querySelector('#updExeFile');
-      if (!inp.files || !inp.files[0]) return alert('Please select a .exe or .apk file!');
-      const f = inp.files[0];
-      if (f.path && typeof window.nvInstallDownloadedExe === 'function') {
-        setBar(100, 'Launching installer (app only)...');
-        await window.nvInstallDownloadedExe(f.path);
-      } else if (window.localUpdater && window.localUpdater.choose) {
-        const chosen = await window.localUpdater.choose();
-        if (chosen && chosen.path && window.localUpdater.install) await window.localUpdater.install(chosen.path);
+    function draw() {
+      var days = BS_DAYS[(pm - 1 + 12) % 12] || 30;
+      var opts = BS_MONTHS.map(function (mn, i) { return '<option value="' + (i + 1) + '"' + (pm === i + 1 ? ' selected' : '') + '>' + mn + '</option>'; }).join('');
+      var btns = '';
+      for (var d = 1; d <= days; d++) {
+        btns += '<button type="button" data-d="' + d + '" class="' + (d === selD ? 'sel' : '') + '">' + d + '</button>';
       }
-    };
-
-    b.querySelector('#updCheckOnline').onclick = async () => {
-      const url = b.querySelector('#updUrl').value.trim();
-      const act = b.querySelector('#updOnlineAction');
-      act.innerHTML = '';
-      hideReady();
-      if (!url) { setBar(0, '⚠️ Please enter version.json URL first.'); return; }
-      s.settings.cloudVersionUrl = url; doSave();
-      setBar(10, 'Checking server...');
-      try {
-        const resp = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' });
-        if (!resp.ok) throw new Error('HTTP ' + resp.status + ' — Upload version.json to GitHub!');
-        const raw = (await resp.text()).replace(/^\uFEFF/, '').trim();
-        const baseUrl = url.substring(0, url.lastIndexOf('/') + 1);
-        const absUrl = (u) => { try { return u ? new URL(String(u), baseUrl).toString() : ''; } catch (e) { return String(u || ''); } };
-
-        if (!raw.startsWith('{')) {
-          setBar(100, 'Live JS Update Ready (100%)');
-          showReady('✅ Direct Live JS update ready to install.', '⚡ Install JS & Restart App Only', () => replaceLivePatch(raw));
-          return;
-        }
-        const info = JSON.parse(raw);
-        const latestVer = info.version || curVer;
-        const patchUrl = absUrl(info.patchUrl);
-        const exeUrl = absUrl(info.exeUrl);
-        const apkUrl = absUrl(info.apkUrl);
-
-        if (mode === 'android') {
-          if (!apkUrl) throw new Error('apkUrl missing in version.json');
-          setBar(25, 'Downloading Android APK v' + latestVer + '...');
-          if (window.AndroidBridge && typeof window.AndroidBridge.downloadApk === 'function') {
-            window.AndroidBridge.downloadApk(apkUrl);
-            setBar(100, 'APK Downloaded Inside App — Ready to Install');
-            showReady('APK 100% downloaded inside app. Tap Install APK to update directly.', 'Install APK', () => {
-              window.AndroidBridge.installLastApk && window.AndroidBridge.installLastApk();
-            });
-          } else {
-            const rA = await fetch(apkUrl + (apkUrl.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' });
-            if (!rA.ok) throw new Error('HTTP ' + rA.status + ' downloading APK');
-            const total = parseInt(rA.headers.get('content-length') || '0', 10) || 0;
-            let rec = 0; const chunks = [];
-            if (rA.body && rA.body.getReader) {
-              const reader = rA.body.getReader();
-              while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                chunks.push(value); rec += value.length;
-                const pct = total > 0 ? Math.min(99, Math.round((rec / total) * 100)) : Math.min(95, 25 + Math.round(rec / 20480));
-                setBar(pct, 'Downloading APK v' + latestVer + '... (' + (rec / 1048576).toFixed(1) + ' MB)');
-              }
-            }
-            const blob = new Blob(chunks, { type: 'application/vnd.android.package-archive' });
-            const blobUrl = URL.createObjectURL(blob);
-            setBar(100, 'APK Downloaded Inside App — Ready to Install');
-            showReady('APK 100% downloaded inside app. Tap Install APK to update directly.', 'Install APK', () => {
-              const a = document.createElement('a'); a.href = blobUrl; a.download = 'New_Vision_Mobile_LATEST.apk';
-              document.body.appendChild(a); a.click(); a.remove();
-            });
-          }
-          if (patchUrl) {
-            const jb = document.createElement('button');
-            jb.className = 'btn yellow small'; jb.textContent = '⚡ Also Download Live JS Update';
-            jb.onclick = async () => {
-              setBar(20, 'Downloading Live JS...');
-              const rj = await fetch(patchUrl + '?t=' + Date.now(), { cache: 'no-store' });
-              if (!rj.ok) throw new Error('HTTP ' + rj.status);
-              const code = (await rj.text()).replace(/^\uFEFF/, '').trim();
-              new Function(code);
-              setBar(100, 'Live JS Ready (100%)');
-              showReady('Live JS downloaded. Tap to install cleanly.', '⚡ Install JS', () => replaceLivePatch(code));
-            };
-            act.appendChild(jb);
-          }
-        } else {
-          if (exeUrl && typeof window.nvDownloadFile === 'function') {
-            setBar(5, 'Downloading PC Setup v' + latestVer + '...');
-            if (typeof window.nvOnDownloadProgress === 'function') {
-              window.nvOnDownloadProgress((p) => {
-                setBar(Number(p.percent || 0), 'Downloading PC Setup v' + latestVer + '... (' + ((p.received || 0) / 1048576).toFixed(1) + ' MB)');
-              });
-            }
-            const res = await window.nvDownloadFile(exeUrl, 'New_Vision_Setup_' + latestVer + '.exe');
-            if (!res || !res.ok) throw new Error((res && res.error) || 'EXE download failed');
-            setBar(100, 'PC Setup Downloaded (100%) — Ready to Install');
-            showReady('PC Setup 100% downloaded. Click Install & Restart App Only (PC will NOT restart).', 'Install & Restart App Only', () => {
-              window.nvInstallDownloadedExe && window.nvInstallDownloadedExe(res.path);
-            });
-          }
-          if (patchUrl) {
-            const jb = document.createElement('button');
-            jb.className = 'btn yellow small'; jb.textContent = '⚡ Download Live JS Update Only';
-            jb.onclick = async () => {
-              setBar(15, 'Downloading Live JS...');
-              const rj = await fetch(patchUrl + '?t=' + Date.now(), { cache: 'no-store' });
-              if (!rj.ok) throw new Error('HTTP ' + rj.status + ' — Upload New_Vision_PenDrive_Update.js to GitHub!');
-              const code = (await rj.text()).replace(/^\uFEFF/, '').trim();
-              new Function(code);
-              setBar(100, 'Live JS Downloaded (100%)');
-              showReady('Live JS ready. Click to install cleanly.', 'Install JS & Restart App Only', () => replaceLivePatch(code));
-            };
-            act.appendChild(jb);
-          }
-        }
-      } catch (err) {
-        setBar(0, '❌ ' + err.message);
-      }
-    };
-  };
-
-  function enhanceClearedCheque() {
-    const tables = Array.from(document.querySelectorAll('table'));
-    tables.forEach(tbl => {
-      const ths = Array.from(tbl.querySelectorAll('thead th')).map(th => String(th.textContent || '').trim().toLowerCase());
-      const clrIdx = ths.findIndex(t => /clear\s*date/i.test(t));
-      const amtIdx = ths.findIndex(t => /cheque\s*amt/i.test(t));
-      if (clrIdx < 0 || amtIdx < 0) return;
-      const modal = tbl.closest('.modalbox, .modal, .apo-card, #chequeModal, body');
-      const heading = modal ? String(modal.textContent || '') : '';
-      if (!/Cleared\s*Cheque\s*\(/i.test(heading)) return;
-      if (tbl.parentElement && tbl.parentElement.previousElementSibling && tbl.parentElement.previousElementSibling.id === 'nvCqClrBar') return;
-      if (document.getElementById('nvCqClrBar') && document.getElementById('nvCqClrBar').isConnected) {
-        if (window._nvCqApply) window._nvCqApply();
-        return;
-      }
-
-      const bar = document.createElement('div');
-      bar.id = 'nvCqClrBar';
-      bar.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:7px 10px;margin:8px 0;font-size:12px;';
-      bar.innerHTML =
-        '<b style="background:#16a34a;color:#fff;padding:4px 8px;border-radius:6px">📅 Filter Cleared Date</b>' +
-        '<button type="button" class="btn green small" id="nvCqAll">All</button>' +
-        '<button type="button" class="btn secondary small" id="nvCqToday">Today</button>' +
-        '<button type="button" class="btn secondary small" id="nvCqYest">Yesterday</button>' +
-        '<span>From AD:</span><input id="nvCqFromAd" type="date" style="padding:3px 6px;border:1px solid #94a3b8;border-radius:6px;font-size:12px;background:#fff">' +
-        '<span>BS:</span>' + makeBsBoxHtml('nvCqFromBs', 'YYYY-MM-DD') +
-        '<span>To AD:</span><input id="nvCqToAd" type="date" style="padding:3px 6px;border:1px solid #94a3b8;border-radius:6px;font-size:12px;background:#fff">' +
-        '<span>BS:</span>' + makeBsBoxHtml('nvCqToBs', 'YYYY-MM-DD') +
-        '<button type="button" class="btn secondary small" id="nvCqClear">Clear</button>' +
-        '<b id="nvCqStat" style="margin-left:auto;color:#14532d">Showing: 0 / 0 | Rs. 0.00</b>';
-      const wrap = tbl.closest('.tablewrap') || tbl;
-      wrap.parentElement.insertBefore(bar, wrap);
-
-      const applyCq = () => {
-        const fAd = (bar.querySelector('#nvCqFromAd').value || '').trim();
-        const tAd = (bar.querySelector('#nvCqToAd').value || '').trim();
-        const rows = Array.from(tbl.querySelectorAll('tbody tr'));
-        let shown = 0, total = 0, sumAmt = 0;
-        rows.forEach(tr => {
-          const tds = Array.from(tr.children);
-          if (tds.length <= Math.max(clrIdx, amtIdx)) return;
-          total++;
-          const dateTxt = String(tds[clrIdx].textContent || '');
-          const adMatch = dateTxt.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
-          const rowAd = adMatch ? adMatch[1] : '';
-          let ok = true;
-          if (fAd && (!rowAd || rowAd < fAd)) ok = false;
-          if (tAd && (!rowAd || rowAd > tAd)) ok = false;
-          tr.style.display = ok ? '' : 'none';
-          if (ok) { shown++; sumAmt += num(tds[amtIdx].textContent); }
-        });
-        bar.querySelector('#nvCqStat').textContent = 'Showing: ' + shown + ' / ' + total + ' | Rs. ' + fmtAmt(sumAmt);
-      };
-      window._nvCqApply = applyCq;
-      bar.querySelector('#nvCqAll').onclick = () => {
-        bar.querySelector('#nvCqFromAd').value = ''; bar.querySelector('#nvCqFromBs').value = '';
-        bar.querySelector('#nvCqToAd').value = ''; bar.querySelector('#nvCqToBs').value = '';
-        applyCq();
-      };
-      bar.querySelector('#nvCqToday').onclick = () => {
-        const td = todayAd(), tb = adToBs(td);
-        bar.querySelector('#nvCqFromAd').value = td; bar.querySelector('#nvCqToAd').value = td;
-        bar.querySelector('#nvCqFromBs').value = tb; bar.querySelector('#nvCqToBs').value = tb;
-        applyCq();
-      };
-      bar.querySelector('#nvCqYest').onclick = () => {
-        const yd = yestAd(), yb = adToBs(yd);
-        bar.querySelector('#nvCqFromAd').value = yd; bar.querySelector('#nvCqToAd').value = yd;
-        bar.querySelector('#nvCqFromBs').value = yb; bar.querySelector('#nvCqToBs').value = yb;
-        applyCq();
-      };
-      bar.querySelector('#nvCqClear').onclick = () => bar.querySelector('#nvCqAll').click();
-      bindAdBsPair('nvCqFromAd', 'nvCqFromBs', applyCq);
-      bindAdBsPair('nvCqToAd', 'nvCqToBs', applyCq);
-      applyCq();
-    });
-  }
-
-  function fixPartyLedgerAmountTable() {
-    const tables = Array.from(document.querySelectorAll('#masterBody table'));
-    tables.forEach(tbl => {
-      const headTxt = String((tbl.querySelector('thead') || {}).textContent || '');
-      if (!/Particulars/i.test(headTxt) || !/Balance/i.test(headTxt) || !/Debit/i.test(headTxt)) return;
-      const ths = Array.from(tbl.querySelectorAll('thead th')).map(th => String(th.textContent || '').trim().toLowerCase());
-      const refIdx = ths.findIndex(t => /reference|bill|mr/i.test(t));
-      const partIdx = ths.findIndex(t => /particulars/i.test(t));
-      const drIdx = ths.findIndex(t => /debit/i.test(t));
-      const crIdx = ths.findIndex(t => /credit/i.test(t));
-      const balIdx = ths.findIndex(t => /balance/i.test(t));
-      if (drIdx < 0 || crIdx < 0 || balIdx < 0) return;
-      const s = getS();
-      const cms = Array.isArray(s.creditMemos) ? s.creditMemos : [];
-      let running = 0;
-      let changed = false;
-      Array.from(tbl.querySelectorAll('tbody tr')).forEach(tr => {
-        const tds = Array.from(tr.children);
-        if (tds.length <= balIdx) return;
-        const rowTxt = String(tr.textContent || '');
-        if (/Opening Balance/i.test(rowTxt)) {
-          const bTxt = String(tds[balIdx].textContent || '');
-          running = num(bTxt) * (/Cr/i.test(bTxt) ? -1 : 1);
-          return;
-        }
-        if (/Closing Balance/i.test(rowTxt)) {
-          tds[balIdx].innerHTML = fmtBal(running);
-          return;
-        }
-        let dr = num(tds[drIdx].textContent);
-        let cr = num(tds[crIdx].textContent);
-        const refTxt = refIdx >= 0 ? String(tds[refIdx].textContent || '').trim() : '';
-        const partTxt = partIdx >= 0 ? String(tds[partIdx].textContent || '') : '';
-        if (cr === 0 && (/credit\s*memo/i.test(partTxt) || /^CR-/i.test(refTxt))) {
-          const match = cms.find(c => String(c.memoNo || c.docNo || c.number || '').trim() === refTxt);
-          const cmVal = match ? window.nvCmAmt(match) : 0;
-          if (cmVal > 0) {
-            cr = cmVal;
-            tds[crIdx].textContent = fmtAmt(cr);
-            tds[crIdx].style.color = '#15803d';
-            tds[crIdx].style.fontWeight = '700';
-            changed = true;
-          }
-        }
-        running = running + dr - cr;
-        if (changed || /CR-/i.test(refTxt) || running < -0.005) tds[balIdx].innerHTML = fmtBal(running);
-      });
-    });
-  }
-
-  function injectMasterCleButton() {
-    const root = document.getElementById('masterModal') || document.querySelector('.modal.open');
-    if (!root) return;
-    if (root.querySelector('#nvCleOpenBtn')) return;
-    const btns = Array.from(root.querySelectorAll('button, a, .tab, .btn')).filter(el => el.offsetParent !== null || root.classList.contains('open'));
-    const anchor = btns.find(bt => /Party\s*Ledger/i.test(bt.textContent || '')) || btns.find(bt => /Collection\s*\/\s*MR/i.test(bt.textContent || ''));
-    if (!anchor) return;
-    const cleBtn = document.createElement('button');
-    cleBtn.type = 'button';
-    cleBtn.id = 'nvCleOpenBtn';
-    cleBtn.className = anchor.className || 'btn';
-    cleBtn.style.cssText = 'background:linear-gradient(135deg,#0284c7,#1d4ed8) !important;color:#fff !important;border-color:#1d4ed8 !important;font-weight:800;';
-    cleBtn.textContent = '📘 Customer Ledger Entry';
-    cleBtn.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); window.openCustomerLedgerEntry(); };
-    anchor.insertAdjacentElement('afterend', cleBtn);
-  }
-
-  function gatherAllLedgerRows() {
-    const s = getS();
-    const custs = Array.isArray(s.customers) ? s.customers : [];
-    const custMap = {};
-    custs.forEach(c => {
-      if (!c) return;
-      if (c.no != null) custMap[String(c.no).trim()] = c;
-      if (c.code != null) custMap[String(c.code).trim()] = c;
-      if (c.id != null) custMap[String(c.id).trim()] = c;
-      if (c.name) custMap[String(c.name).trim().toLowerCase()] = c;
-    });
-    const out = [];
-    const seen = new Set();
-    const add = (r) => {
-      const k = r.type + '|' + r.docNo + '|' + r.custCode + '|' + r.date + '|' + r.dr.toFixed(2) + '|' + r.cr.toFixed(2);
-      if (seen.has(k)) return;
-      seen.add(k);
-      const cObj = custMap[String(r.custCode || '').trim()] || custMap[String(r.custName || '').trim().toLowerCase()] || {};
-      out.push({
-        type: r.type,
-        date: String(r.date || '').slice(0, 10),
-        bs: adToBs(String(r.date || '').slice(0, 10)),
-        docNo: String(r.docNo || '-'),
-        custCode: String(r.custCode || cObj.no || cObj.code || ''),
-        custName: String(r.custName || cObj.name || ''),
-        address: String(r.address || cObj.address || cObj.city || ''),
-        payType: String(r.payType || '-'),
-        mrInfo: String(r.mrInfo || '-'),
-        dr: num(r.dr),
-        cr: num(r.cr),
-        applied: r.applied !== false,
-        src: r.src,
-        idx: r.idx,
-        raw: r.raw
-      });
-    };
-
-    (Array.isArray(s.orders) ? s.orders : []).forEach((o, i) => {
-      if (!o) return;
-      const isPosted = /POST/i.test(String(o.status || ''));
-      const isLong = !isPosted && /LONG|LOG|PARTIAL|BILL/i.test(String(o.status || o.billingType || ''));
-      const drAmt = nvBillAmt(o);
-      if (drAmt === 0 && !o.billingNo && !o.orderNo) return;
-      add({
-        type: isPosted ? 'Posted Bill' : (isLong ? 'Long Bill' : 'New Order'),
-        date: o.date || o.billDate || todayAd(),
-        docNo: o.billingNo || o.billNo || o.orderNo || ('ORD-' + (i + 1)),
-        custCode: o.customerNo || o.customerCode || '',
-        custName: o.customerName || '',
-        payType: o.paymentMode || o.paymentType || 'Credit',
-        dr: drAmt, cr: 0, src: 'orders', idx: i, raw: o
-      });
-    });
-
-    (Array.isArray(s.billingHistory) ? s.billingHistory : []).forEach((b, i) => {
-      if (!b) return;
-      add({
-        type: 'Posted Bill',
-        date: b.date || b.billDate || todayAd(),
-        docNo: b.billingNo || b.billNo || b.orderNo || ('BILL-' + (i + 1)),
-        custCode: b.customerNo || b.customerCode || '',
-        custName: b.customerName || '',
-        payType: b.paymentMode || b.paymentType || 'Credit',
-        dr: nvBillAmt(b), cr: 0, src: 'billingHistory', idx: i, raw: b
-      });
-    });
-
-    (Array.isArray(s.creditMemos) ? s.creditMemos : []).forEach((m, i) => {
-      if (!m) return;
-      add({
-        type: 'Credit Memo',
-        date: m.date || todayAd(),
-        docNo: m.memoNo || m.docNo || ('CR-' + String(i + 1).padStart(3, '0')),
-        custCode: m.customerNo || m.customerCode || '',
-        custName: m.customerName || '',
-        payType: 'Credit Memo',
-        mrInfo: m.billingNo ? ('Against ' + m.billingNo) : '-',
-        dr: 0, cr: window.nvCmAmt(m), src: 'creditMemos', idx: i, raw: m
-      });
-    });
-
-    (Array.isArray(s.collections) ? s.collections : []).forEach((c, i) => {
-      if (!c) return;
-      add({
-        type: 'MR / Collection',
-        date: c.date || todayAd(),
-        docNo: c.mrNo || ('MR-' + String(i + 1).padStart(5, '0')),
-        custCode: c.customerNo || c.customerCode || '',
-        custName: c.customerName || '',
-        payType: (c.mode || 'Cash') + (c.bankInfo ? ' (' + c.bankInfo + ')' : ''),
-        mrInfo: (c.date || '') + ' / ' + (c.againstBill || c.againstType || '-'),
-        dr: 0, cr: num(c.amount), src: 'collections', idx: i, raw: c
-      });
-    });
-
-    return out.sort((a, b) => a.date.localeCompare(b.date) || a.docNo.localeCompare(b.docNo));
-  }
-
-  window.openCustomerLedgerEntry = function () {
-    document.getElementById('nvCleModal')?.remove();
-    const s = getS();
-    const custs = Array.isArray(s.customers) ? s.customers : [];
-    const m = document.createElement('div');
-    m.id = 'nvCleModal';
-    m.className = 'apo-admin-box';
-    m.style.zIndex = '275000';
-    m.innerHTML =
-      '<div class="apo-card wide" style="width:97vw;max-width:1420px;max-height:92vh;display:flex;flex-direction:column;">' +
-        '<div class="section-head" style="flex-wrap:wrap;gap:8px;align-items:center">' +
-          '<div><h2 style="margin:0;color:#0284c7">📘 Customer Ledger Entry</h2><div id="nvCleSummary" class="hint" style="font-size:12px;margin-top:2px;font-weight:700">From: 0.00 | Dr: 0.00 | Cr: 0.00 | Net: 0.00</div></div>' +
-          '<div style="display:flex;gap:6px;align-items:center">' +
-            '<button type="button" class="btn green small" id="nvCleNewCm">＋ Credit Memo (Cr)</button>' +
-            '<button type="button" class="btn secondary small" id="nvCleBack">← Back</button>' +
-            '<button type="button" class="btn secondary small" id="nvCleClose">✕</button>' +
-          '</div>' +
+      pop.innerHTML =
+        '<div style="display:flex;gap:4px;align-items:center">' +
+          '<button type="button" id="nvBsPrev" style="height:24px;width:24px;border:1px solid #cbd5e1;background:#f1f5f9;border-radius:4px;cursor:pointer">◀</button>' +
+          '<select id="nvBsMo" style="flex:1;height:24px;font-size:11px;border:1px solid #94a3b8;border-radius:4px;background:#fff;color:#0f172a">' + opts + '</select>' +
+          '<input id="nvBsYr" type="number" value="' + py + '" style="width:56px;height:24px;font-size:11px;border:1px solid #94a3b8;border-radius:4px;background:#fff;color:#0f172a">' +
+          '<button type="button" id="nvBsNext" style="height:24px;width:24px;border:1px solid #cbd5e1;background:#f1f5f9;border-radius:4px;cursor:pointer">▶</button>' +
         '</div>' +
-        '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0;padding:8px;background:#f1f5f9;border-radius:10px">' +
-          '<select id="nvCleCust" style="min-width:210px;max-width:280px;padding:5px 8px;border:1px solid #94a3b8;border-radius:7px;background:#fff;font-size:12px">' +
-            '<option value="">All Customers</option>' +
-            custs.map(c => '<option value="' + esc(c.no || c.code || '') + '">' + esc((c.no || '') + ' — ' + (c.name || '')) + '</option>').join('') +
-          '</select>' +
-          '<input id="nvCleSearch" placeholder="Search Bill / Customer / MR..." style="min-width:160px;padding:5px 8px;border:1px solid #94a3b8;border-radius:7px;background:#fff;font-size:12px">' +
-          '<span style="font-size:12px">From AD:</span><input id="nvCleFAd" type="date" style="padding:4px 6px;border:1px solid #94a3b8;border-radius:6px;background:#fff;font-size:12px">' +
-          '<span style="font-size:12px">BS:</span>' + makeBsBoxHtml('nvCleFBs', 'YYYY-MM-DD') +
-          '<span style="font-size:12px">To AD:</span><input id="nvCleTAd" type="date" style="padding:4px 6px;border:1px solid #94a3b8;border-radius:6px;background:#fff;font-size:12px">' +
-          '<span style="font-size:12px">BS:</span>' + makeBsBoxHtml('nvCleTBs', 'YYYY-MM-DD') +
-          '<button type="button" class="btn secondary small" id="nvCleClr">Clear</button>' +
-        '</div>' +
-        '<div id="nvCleTabs" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">' +
-          ['All','New Order','Long Bill','Posted Bill','Credit Memo','MR / Collection'].map((t, i) =>
-            '<button type="button" class="nv-cle-tab' + (i === 0 ? ' active' : '') + '" data-tab="' + esc(t) + '">' + esc(t) + '</button>'
-          ).join('') +
-        '</div>' +
-        '<div class="tablewrap" style="flex:1;overflow:auto;max-height:56vh;border:1px solid #cbd5e1;border-radius:8px">' +
-          '<table class="gridtable" style="width:100%;font-size:12px">' +
-            '<thead><tr>' +
-              '<th>Date (AD / BS)</th><th>Bill / Doc No</th><th style="width:36px;text-align:center">⋮</th>' +
-              '<th>Invoice Type</th><th>Code</th><th>Customer Name &amp; Address</th><th>Payment Type</th>' +
-              '<th>MR Date / No</th><th class="right">Debit (Dr)</th><th class="right">Credit (Cr)</th><th class="right">Balance (Dr / Cr)</th>' +
-            '</tr></thead>' +
-            '<tbody id="nvCleBody"></tbody>' +
-          '</table>' +
-        '</div>' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0">' +
-          '<span id="nvCleCount" class="hint" style="font-weight:700">Showing 0 entries</span>' +
-          '<button type="button" class="btn secondary small" id="nvCleBackBottom">← Back</button>' +
-        '</div>' +
-      '</div>';
-    document.body.appendChild(m);
-
-    let activeTab = 'All';
-    const closeCle = () => m.remove();
-    m.querySelector('#nvCleClose').onclick = closeCle;
-    m.querySelector('#nvCleBack').onclick = closeCle;
-    m.querySelector('#nvCleBackBottom').onclick = closeCle;
-    m.querySelector('#nvCleNewCm').onclick = () => { if (typeof window.openPartyCreditMemoRegister === 'function') window.openPartyCreditMemoRegister(); };
-
-    const drawCle = () => {
-      const custSel = m.querySelector('#nvCleCust').value.trim();
-      const q = m.querySelector('#nvCleSearch').value.trim().toLowerCase();
-      const fAd = m.querySelector('#nvCleFAd').value.trim();
-      const tAd = m.querySelector('#nvCleTAd').value.trim();
-      const all = gatherAllLedgerRows();
-      let openBal = 0, drTot = 0, crTot = 0;
-      const filtered = [];
-
-      all.forEach(r => {
-        if (custSel && r.custCode !== custSel) return;
-        if (activeTab !== 'All' && r.type !== activeTab) return;
-        if (q && !(r.docNo + ' ' + r.custCode + ' ' + r.custName + ' ' + r.mrInfo + ' ' + r.type).toLowerCase().includes(q)) return;
-        if (fAd && r.date && r.date < fAd) { if (r.applied) openBal += (r.dr - r.cr); return; }
-        if (tAd && r.date && r.date > tAd) return;
-        filtered.push(r);
-      });
-
-      let run = openBal;
-      const bodyHtml = filtered.length ? filtered.map((r, idx) => {
-        if (r.applied) { run += (r.dr - r.cr); drTot += r.dr; crTot += r.cr; }
-        return '<tr style="' + (r.applied ? '' : 'opacity:.5;text-decoration:line-through;') + '">' +
-          '<td><b>' + esc(r.date) + '</b><div class="hint">' + esc(r.bs || '-') + '</div></td>' +
-          '<td><b>' + esc(r.docNo) + '</b></td>' +
-          '<td style="text-align:center"><button type="button" class="nv-dot-btn" data-ri="' + idx + '">⋮</button></td>' +
-          '<td>' + esc(r.type) + '</td>' +
-          '<td>' + esc(r.custCode) + '</td>' +
-          '<td><b>' + esc(r.custName) + '</b>' + (r.address ? '<div class="hint">' + esc(r.address) + '</div>' : '') + '</td>' +
-          '<td>' + esc(r.payType) + '</td>' +
-          '<td>' + esc(r.mrInfo) + '</td>' +
-          '<td class="right">' + (r.dr > 0 ? fmtAmt(r.dr) : '-') + '</td>' +
-          '<td class="right" style="' + (r.cr > 0 ? 'color:#15803d;font-weight:700' : '') + '">' + (r.cr > 0 ? fmtAmt(r.cr) : '-') + '</td>' +
-          '<td class="right">' + fmtBal(run) + '</td>' +
-        '</tr>';
-      }).join('') : '<tr><td colspan="11" class="empty">No records found</td></tr>';
-
-      m.querySelector('#nvCleBody').innerHTML = bodyHtml;
-      m.querySelector('#nvCleCount').textContent = 'Showing ' + filtered.length + ' entries';
-      m.querySelector('#nvCleSummary').innerHTML =
-        'From: ' + fmtBal(openBal) + ' | Dr: <b style="color:#b91c1c">' + fmtAmt(drTot) + '</b> | Cr: <b style="color:#15803d">' + fmtAmt(crTot) + '</b> | Net: ' + fmtBal(run);
-
-      m.querySelectorAll('.nv-dot-btn').forEach(btn => {
-        btn.onclick = (e) => {
-          e.stopPropagation();
-          document.getElementById('nvDotMenu')?.remove();
-          const r = filtered[Number(btn.dataset.ri)];
-          if (!r) return;
-          const menu = document.createElement('div');
-          menu.id = 'nvDotMenu';
-          const br = btn.getBoundingClientRect();
-          menu.style.cssText = 'position:fixed;z-index:999999;background:#fff;border:1px solid #94a3b8;border-radius:8px;box-shadow:0 10px 26px rgba(0,0,0,.22);padding:4px;min-width:165px;top:' + Math.min(window.innerHeight - 160, br.bottom + 2) + 'px;left:' + br.left + 'px;';
-          const mkItem = (label, fn) => {
-            const it = document.createElement('button');
-            it.type = 'button'; it.textContent = label;
-            it.style.cssText = 'display:block;width:100%;text-align:left;padding:6px 10px;border:none;background:transparent;border-radius:6px;cursor:pointer;font-size:12px;';
-            it.onmouseenter = () => it.style.background = '#f1f5f9';
-            it.onmouseleave = () => it.style.background = 'transparent';
-            it.onclick = () => { menu.remove(); fn(); };
-            menu.appendChild(it);
-          };
-          mkItem('✏️ Edit Amount', () => {
-            const curVal = r.dr > 0 ? r.dr : r.cr;
-            const nv = prompt('New amount for ' + r.docNo + ':', String(curVal));
-            if (nv === null) return;
-            const val = num(nv);
-            if (val < 0) return;
-            if (r.src === 'collections') r.raw.amount = val;
-            else r.raw.total = val;
-            doSave(); drawCle();
-          });
-          mkItem(r.applied ? '⏸ Unapply Entry' : '▶ Apply Entry', () => {
-            r.raw.applied = !r.applied;
-            doSave(); drawCle();
-          });
-          mkItem('🧾 Credit Memo (Cr)', () => {
-            if (typeof window.openPartyCreditMemoRegister === 'function') window.openPartyCreditMemoRegister();
-          });
-          mkItem('🗑 Delete', () => {
-            if (!confirm('Delete ' + r.docNo + '?')) return;
-            const arr = getS()[r.src];
-            if (Array.isArray(arr) && arr[r.idx] === r.raw) { arr.splice(r.idx, 1); doSave(); drawCle(); }
-          });
-          document.body.appendChild(menu);
-          setTimeout(() => {
-            const off = (ev) => { if (!menu.contains(ev.target)) { menu.remove(); document.removeEventListener('mousedown', off); } };
-            document.addEventListener('mousedown', off);
-          }, 20);
+        '<div class="nv29-bsgrid">' + btns + '</div>' +
+        '<div style="display:flex;justify-content:space-between;margin-top:6px;font-size:10.5px;color:#475569"><span>BS Calendar</span><button type="button" id="nvBsClose" style="border:0;background:transparent;color:#0f766e;font-weight:700;cursor:pointer">Close</button></div>';
+      pop.querySelector('#nvBsPrev').onclick = function () { pm--; if (pm < 1) { pm = 12; py--; } draw(); };
+      pop.querySelector('#nvBsNext').onclick = function () { pm++; if (pm > 12) { pm = 1; py++; } draw(); };
+      pop.querySelector('#nvBsMo').onchange = function () { pm = +this.value; draw(); };
+      pop.querySelector('#nvBsYr').onchange = function () { py = +this.value || 2083; draw(); };
+      pop.querySelector('#nvBsClose').onclick = function () { pop.remove(); };
+      pop.querySelectorAll('[data-d]').forEach(function (b) {
+        b.onclick = function () {
+          var bs = py + '-' + pad(pm) + '-' + pad(+b.dataset.d);
+          var ad = bsToAd(bs);
+          onPick(ad, bs);
+          pop.remove();
         };
       });
-    };
-
-    m.querySelector('#nvCleCust').onchange = drawCle;
-    m.querySelector('#nvCleSearch').oninput = drawCle;
-    m.querySelector('#nvCleClr').onclick = () => {
-      m.querySelector('#nvCleCust').value = ''; m.querySelector('#nvCleSearch').value = '';
-      m.querySelector('#nvCleFAd').value = ''; m.querySelector('#nvCleFBs').value = '';
-      m.querySelector('#nvCleTAd').value = ''; m.querySelector('#nvCleTBs').value = '';
-      drawCle();
-    };
-    m.querySelectorAll('.nv-cle-tab').forEach(tb => {
-      tb.onclick = () => {
-        m.querySelectorAll('.nv-cle-tab').forEach(x => x.classList.remove('active'));
-        tb.classList.add('active');
-        activeTab = tb.dataset.tab;
-        drawCle();
+    }
+    document.body.appendChild(pop);
+    draw();
+    setTimeout(function () {
+      var off = function (e) {
+        if (!pop.contains(e.target) && e.target !== anchorEl) { pop.remove(); document.removeEventListener('mousedown', off); }
       };
-    });
-    bindAdBsPair('nvCleFAd', 'nvCleFBs', drawCle);
-    bindAdBsPair('nvCleTAd', 'nvCleTBs', drawCle);
-    drawCle();
-  };
-
-  function openPendingBillsDashboard(custNo) {
-    if (!custNo) return;
-    document.getElementById('nvPendBillDash')?.remove();
-    const s = getS();
-    const allBills = [].concat(Array.isArray(s.billingHistory) ? s.billingHistory : [], Array.isArray(s.orders) ? s.orders : []);
-    const cols = Array.isArray(s.collections) ? s.collections : [];
-    const cms = Array.isArray(s.creditMemos) ? s.creditMemos : [];
-    const seenBill = new Set();
-    const rows = [];
-
-    allBills.forEach(b => {
-      if (!b || String(b.customerNo || b.customerCode || '') !== String(custNo)) return;
-      const bno = String(b.billingNo || b.billNo || '').trim();
-      if (!bno || seenBill.has(bno)) return;
-      seenBill.add(bno);
-      const bAmt = nvBillAmt(b);
-      if (bAmt <= 0) return;
-      let paid = 0;
-      cols.forEach(c => {
-        if (String(c.customerNo || '') !== String(custNo)) return;
-        if (Array.isArray(c.billAllocations)) c.billAllocations.forEach(al => { if (String(al.billNo) === bno) paid += num(al.amount); });
-        else if (String(c.againstBill || '').trim() === bno) paid += num(c.amount);
-      });
-      cms.forEach(cm => {
-        if (String(cm.customerNo || '') === String(custNo) && String(cm.billingNo || '').trim() === bno) paid += window.nvCmAmt(cm);
-      });
-      const due = Math.max(0, bAmt - paid);
-      if (due > 0.005) rows.push({ date: String(b.date || '').slice(0, 10), billNo: bno, billAmt: bAmt, paid, due });
-    });
-
-    const m = document.createElement('div');
-    m.id = 'nvPendBillDash';
-    m.className = 'apo-admin-box';
-    m.style.zIndex = '285000';
-    m.innerHTML =
-      '<div class="apo-card wide" style="max-width:860px">' +
-        '<div class="section-head"><div><h3>📋 Pending Bills Dashboard</h3><div class="hint">सिर्फ वही बिल दिख रहे हैं जिनका पेमेंट बाकी है (Due &gt; 0)</div></div><button type="button" class="btn secondary small" id="nvPbClose">✕</button></div>' +
-        '<div class="tablewrap" style="max-height:55vh;overflow:auto"><table class="gridtable"><thead><tr>' +
-          '<th style="width:36px;text-align:center"><input type="checkbox" id="nvPbAll"></th>' +
-          '<th>Date</th><th>Bill No</th><th class="right">Bill Amt</th><th class="right">Paid / CM</th><th class="right">Payable / Due</th><th class="right">Amount Apply</th>' +
-        '</tr></thead><tbody>' +
-          (rows.length ? rows.map((r, i) =>
-            '<tr>' +
-              '<td style="text-align:center"><input type="checkbox" class="nvPbChk" data-i="' + i + '"></td>' +
-              '<td>' + esc(r.date) + '</td>' +
-              '<td><b>' + esc(r.billNo) + '</b></td>' +
-              '<td class="right">' + fmtAmt(r.billAmt) + '</td>' +
-              '<td class="right">' + fmtAmt(r.paid) + '</td>' +
-              '<td class="right" style="color:#b91c1c;font-weight:700">' + fmtAmt(r.due) + '</td>' +
-              '<td class="right"><input type="number" step="0.01" min="0" max="' + r.due.toFixed(2) + '" value="' + r.due.toFixed(2) + '" class="nvPbAmt" data-i="' + i + '" style="width:110px;text-align:right;padding:3px 6px;border:1px solid #94a3b8;border-radius:6px"></td>' +
-            '</tr>'
-          ).join('') : '<tr><td colspan="7" class="empty">No pending bills found for this customer!</td></tr>') +
-        '</tbody></table></div>' +
-        '<div class="form-actions" style="justify-content:space-between;margin-top:10px">' +
-          '<b id="nvPbTot">Selected Total: Rs. 0.00</b>' +
-          '<div><button type="button" class="btn secondary" id="nvPbCancel">Cancel</button> <button type="button" class="btn green" id="nvPbApply">✅ Apply Selected to MR</button></div>' +
-        '</div>' +
-      '</div>';
-    document.body.appendChild(m);
-    const calc = () => {
-      let tot = 0;
-      m.querySelectorAll('.nvPbChk:checked').forEach(ch => {
-        const inp = m.querySelector('.nvPbAmt[data-i="' + ch.dataset.i + '"]');
-        tot += num(inp && inp.value);
-      });
-      m.querySelector('#nvPbTot').textContent = 'Selected Total: Rs. ' + fmtAmt(tot);
-    };
-    m.querySelector('#nvPbClose').onclick = m.querySelector('#nvPbCancel').onclick = () => m.remove();
-    m.querySelector('#nvPbAll').onchange = (e) => { m.querySelectorAll('.nvPbChk').forEach(c => c.checked = e.target.checked); calc(); };
-    m.querySelectorAll('.nvPbChk').forEach(c => c.onchange = calc);
-    m.querySelectorAll('.nvPbAmt').forEach(inp => inp.oninput = () => {
-      const ch = m.querySelector('.nvPbChk[data-i="' + inp.dataset.i + '"]');
-      if (ch && num(inp.value) > 0) ch.checked = true;
-      calc();
-    });
-    m.querySelector('#nvPbApply').onclick = () => {
-      const allocs = []; let tot = 0;
-      m.querySelectorAll('.nvPbChk:checked').forEach(ch => {
-        const r = rows[Number(ch.dataset.i)];
-        const inp = m.querySelector('.nvPbAmt[data-i="' + ch.dataset.i + '"]');
-        const a = Math.min(r.due, Math.max(0, num(inp && inp.value)));
-        if (a > 0) { allocs.push({ billNo: r.billNo, amount: a }); tot += a; }
-      });
-      if (!allocs.length) return alert('Select at least one bill!');
-      window._nv27LastAllocs = allocs;
-      const bEl = document.getElementById('colAgainstBill');
-      const aEl = document.getElementById('collectionAmount');
-      if (bEl) bEl.value = allocs.map(x => x.billNo).join(', ');
-      if (aEl) aEl.value = tot.toFixed(2);
-      m.remove();
-    };
-  }
-
-  function wireCollectionAutoPicker() {
-    document.querySelectorAll('button').forEach(bt => {
-      if (/Pick\s*Pending\s*Bills/i.test(bt.textContent || '')) bt.remove();
-    });
-    const cSel = document.getElementById('collectionCustomer');
-    const agSel = document.getElementById('colAgainst');
-    const bInp = document.getElementById('colAgainstBill');
-    if (!cSel || !agSel || !bInp || cSel.dataset.nvAutoPb) return;
-    cSel.dataset.nvAutoPb = '1';
-    const maybeOpen = () => { if (agSel.value === 'Bill Number' && cSel.value) openPendingBillsDashboard(cSel.value); };
-    cSel.addEventListener('change', maybeOpen);
-    bInp.addEventListener('click', maybeOpen);
-  }
-
-  document.addEventListener('click', function (e) {
-    const btn = e.target && e.target.closest ? e.target.closest('button') : null;
-    if (!btn) return;
-    const txt = String(btn.textContent || '').trim();
-    const isBackBtn = /^(?:←|<-|⬅)?\s*Back$/i.test(txt) || txt === '←' || txt === '⬅';
-    if (!isBackBtn) return;
-    const box = btn.closest('.modal, .modalbox, .apo-admin-box, .apo-card');
-    if (!box) return;
-    const head = String((box.querySelector('h1,h2,h3,.modal-head,.section-head') || {}).textContent || '');
-    if (!/log\s*bill|log\s*billing|long\s*bill|billing/i.test(head)) return;
-    e.preventDefault(); e.stopPropagation();
-    const outerModal = btn.closest('.modal');
-    if (outerModal) outerModal.classList.remove('open');
-    const outerAdmin = btn.closest('.apo-admin-box');
-    if (outerAdmin) outerAdmin.remove();
-    if (!outerModal && !outerAdmin) box.classList.remove('open');
-    try { if (typeof window.closeAll === 'function' && outerModal) window.closeAll(); } catch (_) {}
-  }, true);
-
-  function enhancePendingItem() {
-    const modals = Array.from(document.querySelectorAll('.modal.open .modalbox, .apo-admin-box .apo-card'));
-    modals.forEach(box => {
-      const title = String((box.querySelector('h1,h2,h3,.modal-head') || {}).textContent || '');
-      if (!/pending\s*item/i.test(title)) return;
-      if (box.querySelector('#nvPiBar')) return;
-      const s = getS();
-      const custs = Array.isArray(s.customers) ? s.customers : [];
-      const prods = Array.isArray(s.products) ? s.products : [];
-      const bar = document.createElement('div');
-      bar.id = 'nvPiBar';
-      bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:#eff6ff;border:1px solid #93c5fd;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:12px;';
-      bar.innerHTML =
-        '<input id="nvPiCust" list="nvPiCustDl" placeholder="Search Customer..." style="min-width:170px;padding:4px 8px;border:1px solid #94a3b8;border-radius:6px;background:#fff">' +
-        '<datalist id="nvPiCustDl">' + custs.map(c => '<option value="' + esc((c.name || '') + ' (' + (c.no || '') + ')') + '"></option>').join('') + '</datalist>' +
-        '<input id="nvPiProd" list="nvPiProdDl" placeholder="Search Item Wise..." style="min-width:170px;padding:4px 8px;border:1px solid #94a3b8;border-radius:6px;background:#fff">' +
-        '<datalist id="nvPiProdDl">' + prods.map(p => '<option value="' + esc(p.productName || p.name || '') + '"></option>').join('') + '</datalist>' +
-        '<span>From AD:</span><input id="nvPiFAd" type="date" style="padding:3px 6px;border:1px solid #94a3b8;border-radius:6px;background:#fff">' +
-        '<span>BS:</span>' + makeBsBoxHtml('nvPiFBs', 'YYYY-MM-DD') +
-        '<span>To AD:</span><input id="nvPiTAd" type="date" style="padding:3px 6px;border:1px solid #94a3b8;border-radius:6px;background:#fff">' +
-        '<span>BS:</span>' + makeBsBoxHtml('nvPiTBs', 'YYYY-MM-DD') +
-        '<button type="button" class="btn green small" id="nvPiApply">🔎 Apply</button>' +
-        '<button type="button" class="btn secondary small" id="nvPiClr">Clear</button>';
-      const tbl = box.querySelector('table');
-      const wrap = tbl ? (tbl.closest('.tablewrap') || tbl) : null;
-      if (wrap && wrap.parentElement) wrap.parentElement.insertBefore(bar, wrap);
-      else box.appendChild(bar);
-      bindAdBsPair('nvPiFAd', 'nvPiFBs');
-      bindAdBsPair('nvPiTAd', 'nvPiTBs');
-
-      const applyPi = () => {
-        const cq = bar.querySelector('#nvPiCust').value.trim().toLowerCase().replace(/\s*\([^)]*\)\s*$/, '');
-        const pq = bar.querySelector('#nvPiProd').value.trim().toLowerCase();
-        const fAd = bar.querySelector('#nvPiFAd').value.trim();
-        const tAd = bar.querySelector('#nvPiTAd').value.trim();
-        const t = box.querySelector('table');
-        if (!t) return;
-        Array.from(t.querySelectorAll('tbody tr')).forEach(tr => {
-          const txt = String(tr.textContent || '').toLowerCase();
-          let ok = true;
-          if (cq && !txt.includes(cq)) ok = false;
-          if (pq && !txt.includes(pq)) ok = false;
-          const dm = txt.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
-          if (fAd && dm && dm[1] < fAd) ok = false;
-          if (tAd && dm && dm[1] > tAd) ok = false;
-          tr.style.display = ok ? '' : 'none';
-        });
-      };
-      bar.querySelector('#nvPiApply').onclick = applyPi;
-      bar.querySelector('#nvPiClr').onclick = () => {
-        bar.querySelector('#nvPiCust').value = ''; bar.querySelector('#nvPiProd').value = '';
-        bar.querySelector('#nvPiFAd').value = ''; bar.querySelector('#nvPiFBs').value = '';
-        bar.querySelector('#nvPiTAd').value = ''; bar.querySelector('#nvPiTBs').value = '';
-        applyPi();
-      };
-    });
-  }
-
-  setInterval(() => {
-    try { injectMasterCleButton(); } catch (e) {}
-    try { wireCollectionAutoPicker(); } catch (e) {}
-    try { enhanceClearedCheque(); } catch (e) {}
-    try { fixPartyLedgerAmountTable(); } catch (e) {}
-    try { enhancePendingItem(); } catch (e) {}
-  }, 600);
-})();
-/* === NV_V27_MASTER_END === */
-
-/* === NV_V27_7_UI_FIX_START === */
-(function () {
-  "use strict";
-  if (typeof document === "undefined") return;
-
-  var STYLE_ID = "nvV277FixStyle";
-  var NL = String.fromCharCode(10);
-  var CSS_TEXT = [
-    "#nvCleModal .nv-dot-btn, .nv-dot-btn, button.nv-dot-btn {",
-    "  background: #1e293b !important;",
-    "  background-color: #1e293b !important;",
-    "  color: #ffffff !important;",
-    "  -webkit-text-fill-color: #ffffff !important;",
-    "  border: 1.5px solid #0f172a !important;",
-    "  border-radius: 6px !important;",
-    "  min-width: 30px !important;",
-    "  min-height: 28px !important;",
-    "  padding: 2px 7px !important;",
-    "  font-size: 16px !important;",
-    "  font-weight: 900 !important;",
-    "  line-height: 1 !important;",
-    "  opacity: 1 !important;",
-    "  visibility: visible !important;",
-    "  text-shadow: none !important;",
-    "  text-indent: 0 !important;",
-    "  box-shadow: 0 1px 3px rgba(0,0,0,0.28) !important;",
-    "  display: inline-flex !important;",
-    "  align-items: center !important;",
-    "  justify-content: center !important;",
-    "  cursor: pointer !important;",
-    "  pointer-events: auto !important;",
-    "  filter: none !important;",
-    "}",
-    "#nvCleModal .nv-dot-btn:hover, .nv-dot-btn:hover, button.nv-dot-btn:hover {",
-    "  background: #2563eb !important;",
-    "  background-color: #2563eb !important;",
-    "  border-color: #1d4ed8 !important;",
-    "  color: #ffffff !important;",
-    "  -webkit-text-fill-color: #ffffff !important;",
-    "}",
-    "#nvDotMenu, .nv-dot-menu {",
-    "  position: fixed !important;",
-    "  background: #ffffff !important;",
-    "  background-color: #ffffff !important;",
-    "  color: #0f172a !important;",
-    "  -webkit-text-fill-color: #0f172a !important;",
-    "  border: 2px solid #334155 !important;",
-    "  border-radius: 10px !important;",
-    "  padding: 6px !important;",
-    "  min-width: 210px !important;",
-    "  max-width: 290px !important;",
-    "  box-shadow: 0 14px 36px rgba(0,0,0,0.45) !important;",
-    "  z-index: 2147483647 !important;",
-    "  opacity: 1 !important;",
-    "  visibility: visible !important;",
-    "  display: flex !important;",
-    "  flex-direction: column !important;",
-    "  gap: 4px !important;",
-    "  pointer-events: auto !important;",
-    "  filter: none !important;",
-    "  backdrop-filter: none !important;",
-    "}",
-    "#nvDotMenu button, #nvDotMenu a, #nvDotMenu .nv-dot-item, .nv-dot-menu button, .nv-dot-menu .nv-dot-item {",
-    "  display: flex !important;",
-    "  align-items: center !important;",
-    "  justify-content: flex-start !important;",
-    "  gap: 8px !important;",
-    "  width: 100% !important;",
-    "  box-sizing: border-box !important;",
-    "  text-align: left !important;",
-    "  text-indent: 0 !important;",
-    "  text-decoration: none !important;",
-    "  padding: 9px 12px !important;",
-    "  margin: 0 !important;",
-    "  background: #f8fafc !important;",
-    "  background-color: #f8fafc !important;",
-    "  color: #0f172a !important;",
-    "  -webkit-text-fill-color: #0f172a !important;",
-    "  border: 1px solid #cbd5e1 !important;",
-    "  border-radius: 7px !important;",
-    "  font-family: Segoe UI, system-ui, -apple-system, sans-serif !important;",
-    "  font-size: 13px !important;",
-    "  font-weight: 700 !important;",
-    "  line-height: 1.3 !important;",
-    "  opacity: 1 !important;",
-    "  visibility: visible !important;",
-    "  text-shadow: none !important;",
-    "  box-shadow: none !important;",
-    "  cursor: pointer !important;",
-    "  pointer-events: auto !important;",
-    "  white-space: nowrap !important;",
-    "  filter: none !important;",
-    "}",
-    "#nvDotMenu button *, #nvDotMenu a *, #nvDotMenu .nv-dot-item *, .nv-dot-menu button * {",
-    "  color: inherit !important;",
-    "  -webkit-text-fill-color: inherit !important;",
-    "  opacity: 1 !important;",
-    "  visibility: visible !important;",
-    "  text-shadow: none !important;",
-    "  background: transparent !important;",
-    "}",
-    "#nvDotMenu button:hover, #nvDotMenu .nv-dot-item:hover, .nv-dot-menu button:hover {",
-    "  background: #dbeafe !important;",
-    "  background-color: #dbeafe !important;",
-    "  border-color: #3b82f6 !important;",
-    "  color: #0f172a !important;",
-    "  -webkit-text-fill-color: #0f172a !important;",
-    "}",
-    "#nvDotMenu button.nv-dot-danger, #nvDotMenu button[data-action=delete], .nv-dot-menu button.nv-dot-danger {",
-    "  background: #fef2f2 !important;",
-    "  background-color: #fef2f2 !important;",
-    "  color: #b91c1c !important;",
-    "  -webkit-text-fill-color: #b91c1c !important;",
-    "  border-color: #fca5a5 !important;",
-    "}",
-    "#nvDotMenu button.nv-dot-danger:hover, #nvDotMenu button[data-action=delete]:hover, .nv-dot-menu button.nv-dot-danger:hover {",
-    "  background: #fee2e2 !important;",
-    "  background-color: #fee2e2 !important;",
-    "  color: #991b1b !important;",
-    "  -webkit-text-fill-color: #991b1b !important;",
-    "  border-color: #ef4444 !important;",
-    "}",
-    "#nvCleModal .modal-card, #nvCleModal .nv-cle-card, #nvCleModal .card {",
-    "  background: #f8fafc !important;",
-    "  color: #0f172a !important;",
-    "}",
-    "#nvCleModal table th {",
-    "  background: #e2e8f0 !important;",
-    "  color: #0f172a !important;",
-    "}",
-    "#nvCleModal table td {",
-    "  color: #0f172a !important;",
-    "}",
-    "#nvCleTopArrow, button.nv-cle-top-arrow {",
-    "  background: #e2e8f0 !important;",
-    "  background-color: #e2e8f0 !important;",
-    "  color: #0f172a !important;",
-    "  -webkit-text-fill-color: #0f172a !important;",
-    "  border: 1.5px solid #475569 !important;",
-    "  border-radius: 6px !important;",
-    "  min-width: 30px !important;",
-    "  height: 26px !important;",
-    "  padding: 0 7px !important;",
-    "  font-size: 15px !important;",
-    "  font-weight: 900 !important;",
-    "  line-height: 1 !important;",
-    "  display: inline-flex !important;",
-    "  align-items: center !important;",
-    "  justify-content: center !important;",
-    "  cursor: pointer !important;",
-    "  opacity: 1 !important;",
-    "  visibility: visible !important;",
-    "  margin-right: 4px !important;",
-    "  text-shadow: none !important;",
-    "  vertical-align: middle !important;",
-    "}",
-    "#nvCleTopArrow:hover, button.nv-cle-top-arrow:hover {",
-    "  background: #2563eb !important;",
-    "  background-color: #2563eb !important;",
-    "  color: #ffffff !important;",
-    "  -webkit-text-fill-color: #ffffff !important;",
-    "  border-color: #1d4ed8 !important;",
-    "}"
-  ].join(NL);
-
-  function ensureStyle() {
-    var head = document.head || document.documentElement;
-    if (!head) return;
-    var el = document.getElementById(STYLE_ID);
-    if (!el) {
-      el = document.createElement("style");
-      el.id = STYLE_ID;
-      el.type = "text/css";
-      el.textContent = CSS_TEXT;
-      head.appendChild(el);
-    } else if (head.lastElementChild !== el) {
-      head.appendChild(el);
-    }
-  }
-
-  function forceImportant(el, props) {
-    if (!el || !el.style || !el.style.setProperty) return;
-    for (var k in props) {
-      if (Object.prototype.hasOwnProperty.call(props, k)) {
-        el.style.setProperty(k, props[k], "important");
-      }
-    }
-  }
-
-  function isDeleteLabel(txt) {
-    var t = String(txt || "").toLowerCase();
-    return t.indexOf("delete") !== -1 || t.indexOf("remove") !== -1 || t.indexOf("हटा") !== -1;
-  }
-
-  function styleDotButton(btn) {
-    if (!btn || btn.dataset.nv277Dot === "1") return;
-    btn.dataset.nv277Dot = "1";
-    if (!btn.classList.contains("nv-dot-btn")) btn.classList.add("nv-dot-btn");
-    forceImportant(btn, {
-      "background": "#1e293b",
-      "background-color": "#1e293b",
-      "color": "#ffffff",
-      "-webkit-text-fill-color": "#ffffff",
-      "border": "1.5px solid #0f172a",
-      "border-radius": "6px",
-      "min-width": "30px",
-      "min-height": "28px",
-      "padding": "2px 7px",
-      "font-size": "16px",
-      "font-weight": "900",
-      "line-height": "1",
-      "opacity": "1",
-      "visibility": "visible",
-      "text-shadow": "none",
-      "text-indent": "0",
-      "display": "inline-flex",
-      "align-items": "center",
-      "justify-content": "center",
-      "cursor": "pointer",
-      "pointer-events": "auto"
-    });
-    if (!btn.getAttribute("title")) btn.setAttribute("title", "More Actions");
-  }
-
-  function clampMenuToViewport(menu) {
-    try {
-      var rect = menu.getBoundingClientRect();
-      var vw = window.innerWidth || document.documentElement.clientWidth || 1280;
-      var vh = window.innerHeight || document.documentElement.clientHeight || 720;
-      var left = rect.left;
-      var top = rect.top;
-      if (rect.right > vw - 10) left = Math.max(10, vw - rect.width - 10);
-      if (left < 10) left = 10;
-      if (rect.bottom > vh - 10) top = Math.max(10, vh - rect.height - 10);
-      if (top < 10) top = 10;
-      menu.style.setProperty("left", Math.round(left) + "px", "important");
-      menu.style.setProperty("top", Math.round(top) + "px", "important");
-    } catch (_) {}
-  }
-
-  function enhanceDotMenu(menu) {
-    if (!menu) return;
-    ensureStyle();
-    forceImportant(menu, {
-      "position": "fixed",
-      "background": "#ffffff",
-      "background-color": "#ffffff",
-      "color": "#0f172a",
-      "-webkit-text-fill-color": "#0f172a",
-      "border": "2px solid #334155",
-      "border-radius": "10px",
-      "padding": "6px",
-      "min-width": "210px",
-      "box-shadow": "0 14px 36px rgba(0,0,0,0.45)",
-      "z-index": "2147483647",
-      "opacity": "1",
-      "visibility": "visible",
-      "display": "flex",
-      "flex-direction": "column",
-      "gap": "4px",
-      "pointer-events": "auto",
-      "filter": "none",
-      "backdrop-filter": "none"
-    });
-
-    if (menu.dataset.nv277Guard !== "1") {
-      menu.dataset.nv277Guard = "1";
-      menu.addEventListener("mousedown", function (ev) { ev.stopPropagation(); }, false);
-      menu.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); }, false);
-    }
-
-    var items = menu.querySelectorAll("button, [role=menuitem], a, .nv-dot-item");
-    for (var i = 0; i < items.length; i++) {
-      var b = items[i];
-      var danger = b.classList.contains("nv-dot-danger") || isDeleteLabel(b.textContent);
-      if (danger && !b.classList.contains("nv-dot-danger")) b.classList.add("nv-dot-danger");
-      if (!b.classList.contains("nv-dot-item")) b.classList.add("nv-dot-item");
-      forceImportant(b, {
-        "display": "flex",
-        "align-items": "center",
-        "justify-content": "flex-start",
-        "gap": "8px",
-        "width": "100%",
-        "box-sizing": "border-box",
-        "text-align": "left",
-        "text-indent": "0",
-        "text-decoration": "none",
-        "padding": "9px 12px",
-        "margin": "0",
-        "background": danger ? "#fef2f2" : "#f8fafc",
-        "background-color": danger ? "#fef2f2" : "#f8fafc",
-        "color": danger ? "#b91c1c" : "#0f172a",
-        "-webkit-text-fill-color": danger ? "#b91c1c" : "#0f172a",
-        "border": danger ? "1px solid #fca5a5" : "1px solid #cbd5e1",
-        "border-radius": "7px",
-        "font-family": "Segoe UI, system-ui, -apple-system, sans-serif",
-        "font-size": "13px",
-        "font-weight": "700",
-        "line-height": "1.3",
-        "opacity": "1",
-        "visibility": "visible",
-        "text-shadow": "none",
-        "box-shadow": "none",
-        "cursor": "pointer",
-        "pointer-events": "auto",
-        "white-space": "nowrap",
-        "filter": "none"
-      });
-      var kids = b.querySelectorAll("span, b, strong, i, small, label, div");
-      for (var j = 0; j < kids.length; j++) {
-        forceImportant(kids[j], {
-          "color": danger ? "#b91c1c" : "#0f172a",
-          "-webkit-text-fill-color": danger ? "#b91c1c" : "#0f172a",
-          "opacity": "1",
-          "visibility": "visible",
-          "text-shadow": "none",
-          "background": "transparent"
-        });
-      }
-      if (b.dataset.nv277Click !== "1") {
-        b.dataset.nv277Click = "1";
-        (function (btnEl, isDanger) {
-          btnEl.addEventListener("mouseenter", function () {
-            forceImportant(btnEl, {
-              "background": isDanger ? "#fee2e2" : "#dbeafe",
-              "background-color": isDanger ? "#fee2e2" : "#dbeafe",
-              "border-color": isDanger ? "#ef4444" : "#3b82f6",
-              "color": isDanger ? "#991b1b" : "#0f172a",
-              "-webkit-text-fill-color": isDanger ? "#991b1b" : "#0f172a"
-            });
-          });
-          btnEl.addEventListener("mouseleave", function () {
-            forceImportant(btnEl, {
-              "background": isDanger ? "#fef2f2" : "#f8fafc",
-              "background-color": isDanger ? "#fef2f2" : "#f8fafc",
-              "border-color": isDanger ? "#fca5a5" : "#cbd5e1",
-              "color": isDanger ? "#b91c1c" : "#0f172a",
-              "-webkit-text-fill-color": isDanger ? "#b91c1c" : "#0f172a"
-            });
-          });
-          btnEl.addEventListener("click", function () {
-            setTimeout(function () {
-              var m = document.getElementById("nvDotMenu");
-              if (m && m.parentNode) m.parentNode.removeChild(m);
-            }, 150);
-          }, false);
-        })(b, danger);
-      }
-    }
-
-    setTimeout(function () { clampMenuToViewport(menu); }, 0);
-  }
-
-  function closeCleModal(modal) {
-    var openMenu = document.getElementById("nvDotMenu");
-    if (openMenu && openMenu.parentNode) openMenu.parentNode.removeChild(openMenu);
-    if (!modal) modal = document.getElementById("nvCleModal");
-    if (!modal) return;
-    var btns = modal.querySelectorAll("button");
-    for (var i = 0; i < btns.length; i++) {
-      var bt = (btns[i].textContent || "").trim();
-      var title = (btns[i].getAttribute("title") || "").toLowerCase();
-      if (btns[i].id === "nvCleTopArrow") continue;
-      if (bt === "×" || bt === "✕" || title === "close" || title === "back" || bt === "← Back") {
-        btns[i].click();
-        return;
-      }
-    }
-    if (modal.classList && modal.classList.contains("active")) {
-      modal.classList.remove("active");
-    }
-    modal.style.display = "none";
-  }
-
-  function findMinimizeButton(modal) {
-    var all = modal.querySelectorAll("button");
-    for (var i = 0; i < all.length; i++) {
-      var t = (all[i].textContent || "").trim();
-      var ttl = (all[i].getAttribute("title") || "").toLowerCase();
-      var aria = (all[i].getAttribute("aria-label") || "").toLowerCase();
-      if (t === "−" || t === "–" || t === "-" || t === "_" || ttl.indexOf("minim") !== -1 || aria.indexOf("minim") !== -1) {
-        return all[i];
-      }
-    }
-    return null;
-  }
-
-  function placeCleTopArrow() {
-    var modal = document.getElementById("nvCleModal");
-    if (!modal) return;
-    var minBtn = findMinimizeButton(modal);
-    var arrow = document.getElementById("nvCleTopArrow");
-
-    if (!arrow) {
-      arrow = document.createElement("button");
-      arrow.type = "button";
-      arrow.id = "nvCleTopArrow";
-      arrow.className = "nv-cle-top-arrow";
-      arrow.title = "Back";
-      arrow.setAttribute("aria-label", "Back");
-      arrow.textContent = "←";
-      arrow.addEventListener("click", function (ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        closeCleModal(modal);
-      });
-    }
-
-    if (minBtn && minBtn.parentNode) {
-      if (arrow.parentNode !== minBtn.parentNode || arrow.nextSibling !== minBtn) {
-        minBtn.parentNode.insertBefore(arrow, minBtn);
-      }
-    } else {
-      var head = modal.querySelector(".section-head, .modal-head, .modal-header, header");
-      if (head && arrow.parentNode !== head) {
-        head.appendChild(arrow);
-      }
-    }
-  }
-
-  function scanAndFix() {
-    ensureStyle();
-    var dots = document.querySelectorAll(".nv-dot-btn");
-    for (var i = 0; i < dots.length; i++) {
-      styleDotButton(dots[i]);
-    }
-    var cle = document.getElementById("nvCleModal");
-    if (cle) {
-      var cleBtns = cle.querySelectorAll("button");
-      for (var k = 0; k < cleBtns.length; k++) {
-        var txt = (cleBtns[k].textContent || "").trim();
-        if (txt === "⋮" || txt === "⋯" || txt === "...") {
-          styleDotButton(cleBtns[k]);
-        }
-      }
-      placeCleTopArrow();
-    }
-    var menu = document.getElementById("nvDotMenu");
-    if (menu) enhanceDotMenu(menu);
-    var otherMenus = document.querySelectorAll(".nv-dot-menu");
-    for (var m = 0; m < otherMenus.length; m++) {
-      enhanceDotMenu(otherMenus[m]);
-    }
-  }
-
-  var scanTimer = null;
-  function scheduleScan() {
-    if (scanTimer) return;
-    scanTimer = setTimeout(function () {
-      scanTimer = null;
-      scanAndFix();
+      document.addEventListener('mousedown', off);
     }, 30);
   }
 
-  function init() {
-    ensureStyle();
-    scanAndFix();
-    try {
-      var obs = new MutationObserver(function () {
-        scheduleScan();
-      });
-      if (document.body) {
-        obs.observe(document.body, { childList: true, subtree: true });
-      } else {
-        document.addEventListener("DOMContentLoaded", function () {
-          ensureStyle();
-          scanAndFix();
-          obs.observe(document.body, { childList: true, subtree: true });
-        });
+  function dualDateField(id, label, adVal) {
+    var bsVal = adVal ? adToBs(adVal) : '';
+    return '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155;margin-bottom:2px">' + esc(label) + '</label>' +
+      '<div class="nv29-dual">' +
+        '<div class="nv29-dbox"><input type="date" id="' + id + '_ad" value="' + esc(adVal || '') + '" title="AD Date"><button type="button" class="nv29-dico" id="' + id + '_ad_btn" title="AD Calendar">📅</button></div>' +
+        '<div class="nv29-dbox"><input type="text" id="' + id + '_bs" value="' + esc(bsVal) + '" placeholder="YYYY-MM-DD BS" title="BS Date"><button type="button" class="nv29-dico" id="' + id + '_bs_btn" title="BS Calendar">🗓️</button></div>' +
+      '</div></div>';
+  }
+  function wireDualDate(root, id, onChange) {
+    var adEl = root.querySelector('#' + id + '_ad');
+    var bsEl = root.querySelector('#' + id + '_bs');
+    var adBtn = root.querySelector('#' + id + '_ad_btn');
+    var bsBtn = root.querySelector('#' + id + '_bs_btn');
+    if (!adEl || !bsEl) return;
+    adEl.onchange = function () {
+      var v = adEl.value || '';
+      bsEl.value = v ? adToBs(v) : '';
+      if (onChange) onChange(v, bsEl.value);
+    };
+    bsEl.oninput = function () {
+      var v = bsEl.value.trim();
+      if (!v) { adEl.value = ''; if (onChange) onChange('', ''); return; }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+        var ad = bsToAd(v);
+        if (ad) { adEl.value = ad; if (onChange) onChange(ad, v); }
       }
-    } catch (_) {}
+    };
+    if (adBtn) adBtn.onclick = function () { try { adEl.showPicker ? adEl.showPicker() : adEl.focus(); } catch (e) { adEl.focus(); } };
+    if (bsBtn) bsBtn.onclick = function () {
+      openBsPopup(bsBtn, bsEl.value || adToBs(adEl.value || todayAd()), function (ad, bs) {
+        adEl.value = ad; bsEl.value = bs;
+        if (onChange) onChange(ad, bs);
+      });
+    };
+  }
 
-    document.addEventListener("click", function () {
-      setTimeout(scanAndFix, 60);
-    }, true);
-    document.addEventListener("change", function () {
-      setTimeout(scanAndFix, 60);
-    }, true);
-    document.addEventListener("keydown", function (ev) {
-      if (ev.key === "Escape") {
-        var m = document.getElementById("nvDotMenu");
-        if (m && m.parentNode) m.parentNode.removeChild(m);
+  function makeModal(id, title, tabsHtml) {
+    var old = document.getElementById(id);
+    if (old) old.remove();
+    var ov = document.createElement('div');
+    ov.id = id;
+    ov.className = 'nv29-overlay';
+    ov.innerHTML =
+      '<div class="nv29-win">' +
+        '<div class="nv29-head">' +
+          '<h3>' + title + ' <span class="nv29-sync-badge" style="margin-left:8px">' + esc(getSyncBadgeText()) + '</span></h3>' +
+          '<div class="nv29-wbtns">' +
+            '<button type="button" data-w="back" title="Back">←</button>' +
+            '<button type="button" data-w="min" title="Minimize">—</button>' +
+            '<button type="button" data-w="max" title="Maximize">□</button>' +
+            '<button type="button" data-w="close" title="Close">✕</button>' +
+          '</div>' +
+        '</div>' +
+        (tabsHtml ? '<div class="nv29-tabs">' + tabsHtml + '</div>' : '') +
+        '<div class="nv29-body"></div>' +
+      '</div>';
+    document.body.appendChild(ov);
+    var win = ov.querySelector('.nv29-win');
+    ov.querySelector('[data-w="close"]').onclick = function () { ov.remove(); };
+    ov.querySelector('[data-w="back"]').onclick = function () { ov.remove(); };
+    ov.querySelector('[data-w="min"]').onclick = function () { win.classList.toggle('nv29-min'); };
+    ov.querySelector('[data-w="max"]').onclick = function () { win.classList.toggle('nv29-max'); win.classList.remove('nv29-min'); };
+    return { overlay: ov, win: win, body: ov.querySelector('.nv29-body') };
+  }
+
+  function downloadCsv(name, rows) {
+    var csv = '\uFEFF' + rows.map(function (r) {
+      return r.map(function (c) { return '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"'; }).join(',');
+    }).join('\r\n');
+    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
+  function printHtml(html) {
+    var fr = document.createElement('iframe');
+    fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+    document.body.appendChild(fr);
+    fr.contentDocument.open();
+    fr.contentDocument.write(html);
+    fr.contentDocument.close();
+    setTimeout(function () { fr.contentWindow.focus(); fr.contentWindow.print(); setTimeout(function () { fr.remove(); }, 1500); }, 250);
+  }
+
+  // ---- Aged Accounts Receivable Engine (Shared by Outer Ageing & ERP Ageing) ----
+  function getMainBills(includeLong) {
+    var s = getS();
+    var seen = {};
+    var out = [];
+    function pushBill(b, isLong) {
+      if (!b) return;
+      var no = String(b._billNo || b.billNo || b.invoiceNo || b.id || '').trim();
+      if (!no) return;
+      var amt = getObjAmt(b);
+      if (amt <= 0 && !isLong) return;
+      var k = no.toLowerCase();
+      if (seen[k]) return;
+      seen[k] = 1;
+      var ad = String(b._billDate || b.billDate || b.dateAd || b.date || b.ad || todayAd()).slice(0, 10);
+      out.push({
+        billNo: no,
+        party: String(b.customerName || b.partyName || b.party || 'Unknown').trim(),
+        dateAd: /^\d{4}-\d{2}-\d{2}$/.test(ad) ? ad : todayAd(),
+        dateBs: b.dateBs || b.bs || adToBs(ad),
+        type: isLong ? 'Long Bill' : 'Invoice',
+        billAmt: amt,
+        paidAmt: 0,
+        isLong: !!isLong
+      });
+    }
+    (s.billingHistory || []).forEach(function (b) { pushBill(b, false); });
+    (s.postedBills || []).forEach(function (b) { pushBill(b, false); });
+    if (includeLong) {
+      (s.longBills || []).forEach(function (b) { pushBill(b, true); });
+    }
+    (s.orders || []).forEach(function (o) {
+      var st = String(o.status || '').toUpperCase();
+      if (st.indexOf('POSTED') >= 0 || o._billNo) pushBill(o, false);
+      else if (includeLong && (st.indexOf('LONG') >= 0 || st.indexOf('LOCK') >= 0)) pushBill(o, true);
+    });
+    return out;
+  }
+
+  function buildAgeing(opts) {
+    var bills = getMainBills(opts.includeLong);
+    var s = getS();
+    var credits = [];
+    (s.collections || []).forEach(function (c) {
+      credits.push({ party: String(c.customerName || c.partyName || c.party || '').trim(), billNo: String(c.billNo || '').trim(), amt: num(c.amount || c.paidAmount || c.total), ad: String(c.dateAd || c.ad || c.date || '').slice(0, 10) });
+    });
+    (s.creditMemos || []).forEach(function (m) {
+      credits.push({ party: String(m.customerName || m.partyName || m.party || '').trim(), billNo: String(m.billNo || m.refBill || '').trim(), amt: num(m.amount || m.total || getObjAmt(m)), ad: String(m.dateAd || m.ad || m.date || '').slice(0, 10) });
+    });
+    loadJ(KEYS.credits, []).forEach(function (a) { credits.push(a); });
+
+    var byRef = {}, byPartyUnalloc = {};
+    credits.forEach(function (c) {
+      if (c.amt <= 0) return;
+      if (opts.asOfAd && c.ad && c.ad > opts.asOfAd) return;
+      if (c.billNo) byRef[c.billNo.toLowerCase()] = (byRef[c.billNo.toLowerCase()] || 0) + c.amt;
+      else if (c.party) byPartyUnalloc[c.party.toLowerCase()] = (byPartyUnalloc[c.party.toLowerCase()] || 0) + c.amt;
+    });
+
+    var q = String(opts.search || '').trim().toLowerCase();
+    var rows = [];
+    bills.forEach(function (b) {
+      if (opts.fromAd && b.dateAd < opts.fromAd) return;
+      if (opts.toAd && b.dateAd > opts.toAd) return;
+      if (opts.asOfAd && b.dateAd > opts.asOfAd) return;
+      if (q && (b.party.toLowerCase().indexOf(q) < 0 && b.billNo.toLowerCase().indexOf(q) < 0)) return;
+      var refKey = b.billNo.toLowerCase();
+      var due = b.billAmt;
+      if (byRef[refKey] > 0) {
+        var use1 = Math.min(due, byRef[refKey]);
+        due -= use1; byRef[refKey] -= use1; b.paidAmt += use1;
+      }
+      rows.push(Object.assign({}, b, { dueAmt: due }));
+    });
+    // FIFO unallocated credits
+    rows.forEach(function (r) {
+      var pk = r.party.toLowerCase();
+      if (byPartyUnalloc[pk] > 0 && r.dueAmt > 0) {
+        var use2 = Math.min(r.dueAmt, byPartyUnalloc[pk]);
+        r.dueAmt -= use2; r.paidAmt += use2; byPartyUnalloc[pk] -= use2;
       }
     });
+
+    var asOfMs = Date.parse((opts.asOfAd || todayAd()) + 'T00:00:00Z');
+    var finalRows = [];
+    var tot = { bill:0, paid:0, due:0, notDue:0, b1:0, b31:0, b62:0, b92:0, b122:0 };
+    rows.forEach(function (r) {
+      if (!opts.showSettled && r.dueAmt <= 0.005 && r.billAmt > 0) return;
+      var postMs = Date.parse(r.dateAd + 'T00:00:00Z');
+      var dueMs = postMs + num(opts.creditDays) * 86400000;
+      var dueDate = new Date(dueMs).toISOString().slice(0, 10);
+      var daysPast = opts.agedBy === 'due'
+        ? Math.round((asOfMs - dueMs) / 86400000)
+        : Math.round((asOfMs - postMs) / 86400000);
+      var notDue = 0, b1 = 0, b31 = 0, b62 = 0, b92 = 0, b122 = 0;
+      if (r.dueAmt > 0.005) {
+        if (daysPast <= 0) notDue = r.dueAmt;
+        else if (daysPast <= 30) b1 = r.dueAmt;
+        else if (daysPast <= 61) b31 = r.dueAmt;
+        else if (daysPast <= 91) b62 = r.dueAmt;
+        else if (daysPast <= 122) b92 = r.dueAmt;
+        else b122 = r.dueAmt;
+      }
+      r.dueDate = dueDate; r.daysPast = daysPast;
+      r.notDue = notDue; r.b1 = b1; r.b31 = b31; r.b62 = b62; r.b92 = b92; r.b122 = b122;
+      tot.bill += r.billAmt; tot.paid += r.paidAmt; tot.due += r.dueAmt;
+      tot.notDue += notDue; tot.b1 += b1; tot.b31 += b31; tot.b62 += b62; tot.b92 += b92; tot.b122 += b122;
+      finalRows.push(r);
+    });
+    return { rows: finalRows, tot: tot };
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
+  function renderAgeingPanel(container, titleLabel) {
+    var st = { fromAd: '', toAd: '', asOfAd: todayAd(), creditDays: 50, agedBy: 'due', includeLong: true, showSettled: true, search: '' };
+    function draw() {
+      var co = getCompany();
+      var res = buildAgeing(st);
+      container.innerHTML =
+        '<div class="nv29-card">' +
+          '<div class="nv29-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">' +
+            dualDateField('agFrom', 'From (AD ↔ BS)', st.fromAd) +
+            dualDateField('agTo', 'To (AD ↔ BS)', st.toAd) +
+            dualDateField('agAsOf', 'As Of (AD ↔ BS)', st.asOfAd) +
+          '</div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px">' +
+            '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155">Aged By</label><select id="agBy"><option value="due"' + (st.agedBy==='due'?' selected':'') + '>Due Date</option><option value="posting"' + (st.agedBy==='posting'?' selected':'') + '>Posting Date</option></select></div>' +
+            '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155">Credit Days</label><input id="agCr" type="number" min="0" value="' + st.creditDays + '" style="width:76px;text-align:right"></div>' +
+            '<div style="flex:1;min-width:150px"><label style="display:block;font-size:11px;font-weight:700;color:#334155">Search Party / Bill</label><input id="agQ" value="' + esc(st.search) + '" placeholder="Party or Bill No..." style="width:100%"></div>' +
+            '<label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;font-weight:600"><input id="agLong" type="checkbox" style="height:auto"' + (st.includeLong?' checked':'') + '> Long Bills</label>' +
+            '<label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;font-weight:600"><input id="agSet" type="checkbox" style="height:auto"' + (st.showSettled?' checked':'') + '> Show Settled</label>' +
+            '<button type="button" class="nv29-btn" id="agApply">Apply / Refresh</button>' +
+            '<button type="button" class="nv29-btn sec" id="agClear">Clear</button>' +
+            '<button type="button" class="nv29-btn blue" id="agCsv">Export CSV</button>' +
+            '<button type="button" class="nv29-btn green" id="agPrint">Print / PDF</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="nv29-card" style="overflow:auto">' +
+          '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:8px">' +
+            '<div><div style="font-size:16px;font-weight:800;color:#0f172a">' + esc(titleLabel || 'Aged Accounts Receivable') + '</div>' +
+            '<div style="font-size:11px;color:#475569">Aged as of ' + esc(st.asOfAd) + ' (' + esc(adToBs(st.asOfAd)) + ' BS) · Credit Days: ' + st.creditDays + ' · ' + esc(co.name) + '</div></div>' +
+            '<div style="font-size:12px;font-weight:700;color:#005a64">' + res.rows.length + ' Bill(s) · Balance: Rs. ' + money(res.tot.due) + '</div>' +
+          '</div>' +
+          '<table><thead><tr>' +
+            '<th>Posting Date (AD/BS)</th><th>Type</th><th>Document No.</th><th>Party Name</th><th class="nv29-r">Days</th><th>Due Date</th>' +
+            '<th class="nv29-r">Original Amt</th><th class="nv29-r">Balance</th><th class="nv29-r">Not Due</th><th class="nv29-r">1-30 Days</th><th class="nv29-r">31-61 Days</th><th class="nv29-r">62-91 Days</th><th class="nv29-r">92-122 Days</th><th class="nv29-r">&gt;122 Days</th>' +
+          '</tr></thead><tbody>' +
+          (res.rows.length ? res.rows.map(function (r) {
+            return '<tr><td>' + esc(r.dateAd) + '<br><span style="color:#64748b;font-size:10px">' + esc(r.dateBs) + ' BS</span></td>' +
+              '<td>' + esc(r.type) + '</td><td><b>' + esc(r.billNo) + '</b></td><td>' + esc(r.party) + '</td>' +
+              '<td class="nv29-r">' + r.daysPast + '</td><td>' + esc(r.dueDate) + '</td>' +
+              '<td class="nv29-r">' + money(r.billAmt) + '</td><td class="nv29-r"><b>' + money(r.dueAmt) + '</b></td>' +
+              '<td class="nv29-r">' + money(r.notDue) + '</td><td class="nv29-r">' + money(r.b1) + '</td><td class="nv29-r">' + money(r.b31) + '</td><td class="nv29-r">' + money(r.b62) + '</td><td class="nv29-r">' + money(r.b92) + '</td><td class="nv29-r">' + money(r.b122) + '</td></tr>';
+          }).join('') : '<tr><td colspan="14" style="text-align:center;padding:24px;color:#64748b">No matching bills found.</td></tr>') +
+          '</tbody><tfoot><tr style="background:#e2e8f0;font-weight:800">' +
+            '<td colspan="6" class="nv29-r">GRAND TOTAL</td>' +
+            '<td class="nv29-r">' + money(res.tot.bill) + '</td><td class="nv29-r">' + money(res.tot.due) + '</td>' +
+            '<td class="nv29-r">' + money(res.tot.notDue) + '</td><td class="nv29-r">' + money(res.tot.b1) + '</td><td class="nv29-r">' + money(res.tot.b31) + '</td><td class="nv29-r">' + money(res.tot.b62) + '</td><td class="nv29-r">' + money(res.tot.b92) + '</td><td class="nv29-r">' + money(res.tot.b122) + '</td>' +
+          '</tr></tfoot></table>' +
+        '</div>';
+
+      wireDualDate(container, 'agFrom', function (ad) { st.fromAd = ad; });
+      wireDualDate(container, 'agTo', function (ad) { st.toAd = ad; });
+      wireDualDate(container, 'agAsOf', function (ad) { st.asOfAd = ad || todayAd(); });
+      container.querySelector('#agApply').onclick = function () {
+        st.fromAd = container.querySelector('#agFrom_ad').value || '';
+        st.toAd = container.querySelector('#agTo_ad').value || '';
+        st.asOfAd = container.querySelector('#agAsOf_ad').value || todayAd();
+        st.agedBy = container.querySelector('#agBy').value;
+        st.creditDays = num(container.querySelector('#agCr').value);
+        st.search = container.querySelector('#agQ').value;
+        st.includeLong = container.querySelector('#agLong').checked;
+        st.showSettled = container.querySelector('#agSet').checked;
+        draw();
+      };
+      container.querySelector('#agClear').onclick = function () {
+        st = { fromAd:'', toAd:'', asOfAd:todayAd(), creditDays:50, agedBy:'due', includeLong:true, showSettled:true, search:'' };
+        draw();
+      };
+      container.querySelector('#agCsv').onclick = function () {
+        var hdr = [['Posting AD','Posting BS','Type','Bill No','Party','Days','Due Date','Original','Balance','Not Due','1-30','31-61','62-91','92-122','>122']];
+        res.rows.forEach(function (r) { hdr.push([r.dateAd,r.dateBs,r.type,r.billNo,r.party,r.daysPast,r.dueDate,r.billAmt.toFixed(2),r.dueAmt.toFixed(2),r.notDue.toFixed(2),r.b1.toFixed(2),r.b31.toFixed(2),r.b62.toFixed(2),r.b92.toFixed(2),r.b122.toFixed(2)]); });
+        downloadCsv('Aged_Accounts_Receivable_' + st.asOfAd + '.csv', hdr);
+      };
+      container.querySelector('#agPrint').onclick = function () {
+        var tbl = container.querySelector('table').outerHTML;
+        printHtml('<!doctype html><html><head><meta charset="utf-8"><title>Aged Accounts Receivable</title><style>@page{size:A4 landscape;margin:8mm}body{font:10.5px Arial,sans-serif;color:#111}table{width:100%;border-collapse:collapse}th,td{border:1px solid #334155;padding:4px;text-align:left}th{background:#e2e8f0}.nv29-r{text-align:right}</style></head><body><h2>' + esc(co.name) + ' — Aged Accounts Receivable</h2><div>As of ' + esc(st.asOfAd) + ' (' + esc(adToBs(st.asOfAd)) + ' BS) · Credit Days: ' + st.creditDays + '</div><br>' + tbl + '</body></html>');
+      };
+    }
+    draw();
   }
+
+  function openOuterAgeingModal() {
+    var m = makeModal('nv29AgeingModal', '📊 Aged Accounts Receivable — Main App Linked (' + GVER + ')', '');
+    renderAgeingPanel(m.body, 'Aged Accounts Receivable');
+  }
+
+  // ---- Shared Item Wise Sales for Gate Pass Renderer (Outer Modal + Inside ERP) ----
+  function renderGatePassPanel(container) {
+    var st = { refType: 'All', name: 'All', mode: 'All', fromAd: '', toAd: '', filterOpen: true, preview: false };
+    function getDetails() {
+      var list = getLdList();
+      var rows = [];
+      list.forEach(function (d) {
+        var rf = String(d.partyMode || d.store || 'Customer').trim();
+        var nm = String(d.name || '').trim();
+        var ad = String(d.ad || d.dateAd || '').slice(0, 10);
+        var bs = d.bs || d.dateBs || (ad ? adToBs(ad) : '');
+        var md = String(d.paymentType || 'Cash');
+        if (st.refType !== 'All' && rf !== st.refType) return;
+        if (st.refType !== 'All' && st.name !== 'All' && nm !== st.name) return;
+        if (st.mode !== 'All' && md !== st.mode) return;
+        if (st.fromAd && ad && ad < st.fromAd) return;
+        if (st.toAd && ad && ad > st.toAd) return;
+        (d.lines || []).forEach(function (ln) {
+          var q = num(ln.qty), r = num(ln.rate);
+          rows.push({
+            docNo: d.ldNo || d.id || 'LD',
+            dateAd: ad, dateBs: bs, mode: md, refType: rf, name: nm, address: d.address || '',
+            product: String(ln.product || '').trim(), unit: String(ln.unit || 'PKT').toUpperCase(),
+            qty: q, rate: r, amount: Math.round(q * r * 100) / 100, narration: ln.narration || ''
+          });
+        });
+      });
+      return rows;
+    }
+    function draw() {
+      var co = getCompany();
+      var list = getLdList();
+      var nameMap = {};
+      if (st.refType !== 'All') {
+        list.forEach(function (d) {
+          var rf = String(d.partyMode || d.store || 'Customer').trim();
+          if (rf !== st.refType) return;
+          var nm = String(d.name || '').trim();
+          if (nm) nameMap[nm] = d.address || nameMap[nm] || '';
+        });
+      }
+      var names = Object.keys(nameMap).sort();
+      var details = getDetails();
+      // Consolidate strictly by (Product + Rate + Unit)
+      var smap = {};
+      details.forEach(function (r) {
+        var k = r.product.toLowerCase() + '|' + r.rate.toFixed(2) + '|' + r.unit;
+        if (!smap[k]) smap[k] = { product: r.product, unit: r.unit, rate: r.rate, qty: 0, amount: 0 };
+        smap[k].qty += r.qty;
+        smap[k].amount = Math.round(smap[k].qty * smap[k].rate * 100) / 100;
+      });
+      var summary = Object.keys(smap).map(function (k) { return smap[k]; }).sort(function (a, b) {
+        return a.product.localeCompare(b.product) || a.rate - b.rate || a.unit.localeCompare(b.unit);
+      });
+      var totQ = summary.reduce(function (a, b) { return a + b.qty; }, 0);
+      var totA = summary.reduce(function (a, b) { return a + b.amount; }, 0);
+      var showDetail = st.refType !== 'All';
+
+      var filtHtml = (st.filterOpen && !st.preview) ? (
+        '<div class="nv29-card">' +
+          '<div class="nv29-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">' +
+            '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155">Ref. Name</label><select id="gpRef" style="width:100%"><option value="All"' + (st.refType==='All'?' selected':'') + '>All</option>' +
+              REF_TYPES.map(function (t) { return '<option value="' + esc(t) + '"' + (st.refType===t?' selected':'') + '>' + esc(t) + '</option>'; }).join('') +
+            '</select></div>' +
+            (st.refType !== 'All' ? (
+              '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155">Name (Address)</label><select id="gpName" style="width:100%"><option value="All">All ' + esc(st.refType) + '</option>' +
+                names.map(function (n) { return '<option value="' + esc(n) + '"' + (st.name===n?' selected':'') + '>' + esc(nameMap[n] ? (n + ' (' + nameMap[n] + ')') : n) + '</option>'; }).join('') +
+              '</select></div>'
+            ) : '') +
+            '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155">Mode</label><select id="gpMode" style="width:100%"><option value="All"' + (st.mode==='All'?' selected':'') + '>All</option><option value="Cash"' + (st.mode==='Cash'?' selected':'') + '>Cash</option><option value="Credit"' + (st.mode==='Credit'?' selected':'') + '>Credit</option></select></div>' +
+            dualDateField('gpFrom', 'From Date (AD ↔ BS)', st.fromAd) +
+            dualDateField('gpTo', 'To Date (AD ↔ BS)', st.toAd) +
+          '</div>' +
+          '<div style="display:flex;gap:8px;margin-top:8px">' +
+            '<button type="button" class="nv29-btn" id="gpApply">Apply</button>' +
+            '<button type="button" class="nv29-btn sec" id="gpClear">Clear</button>' +
+            '<button type="button" class="nv29-btn sec" id="gpCancel">Cancel</button>' +
+          '</div>' +
+        '</div>'
+      ) : '';
+
+      var detailHtml = showDetail ? (
+        '<h4 style="margin:8px 0 4px;font-size:12px;text-transform:uppercase;color:#334155">Detail Entries (' + details.length + ')</h4>' +
+        '<table><thead><tr><th>#</th><th>Date (AD/BS)</th><th>Doc</th><th>Name / Address</th><th>Product</th><th>Unit</th><th class="nv29-r">Qty</th><th class="nv29-r">Rate</th><th class="nv29-r">Amount</th></tr></thead><tbody>' +
+        (details.length ? details.map(function (r, i) {
+          return '<tr><td>' + (i+1) + '</td><td>' + esc(r.dateAd) + ' / ' + esc(r.dateBs) + '</td><td>' + esc(r.docNo) + '</td><td><b>' + esc(r.name) + '</b>' + (r.address ? ' (' + esc(r.address) + ')' : '') + '</td><td>' + esc(r.product) + '</td><td>' + esc(r.unit) + '</td><td class="nv29-r">' + r.qty + '</td><td class="nv29-r">' + money(r.rate) + '</td><td class="nv29-r"><b>' + money(r.amount) + '</b></td></tr>';
+        }).join('') : '<tr><td colspan="9" style="text-align:center;padding:16px;color:#64748b">No entries match.</td></tr>') +
+        '</tbody></table><br>'
+      ) : '';
+
+      container.innerHTML =
+        '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">' +
+          '<button type="button" class="nv29-btn blue" id="gpTogFilt">🔎 Filter</button>' +
+          '<button type="button" class="nv29-btn sec" id="gpPrev">👁️ ' + (st.preview ? 'Back to Edit' : 'Preview') + '</button>' +
+          '<button type="button" class="nv29-btn" id="gpPrint">🖨️ Print</button>' +
+          '<button type="button" class="nv29-btn" id="gpPdf">📄 PDF</button>' +
+          '<button type="button" class="nv29-btn green" id="gpCsv">📊 Excel CSV</button>' +
+        '</div>' +
+        filtHtml +
+        '<div class="nv29-card" id="gpSheet">' +
+          '<div style="border-bottom:2px solid #0f172a;padding-bottom:6px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:flex-end">' +
+            '<div><div style="font-size:16px;font-weight:800">' + esc(co.name) + '</div><div style="font-size:11px;color:#475569">' + esc(co.address) + (co.pan ? ' · PAN: ' + esc(co.pan) : '') + '</div></div>' +
+            '<div style="text-align:right"><div style="font-size:13px;font-weight:800;color:#047857">ITEM WISE SALES FOR GATE PASS</div><div style="font-size:10.5px;color:#475569">Ref: ' + esc(st.refType) + (st.refType !== 'All' && st.name !== 'All' ? ' · ' + esc(st.name) : '') + ' · Printed: ' + todayAd() + ' (' + adToBs(todayAd()) + ' BS)</div></div>' +
+          '</div>' +
+          detailHtml +
+          '<h4 style="margin:4px 0;font-size:12px;text-transform:uppercase;color:#334155">' + (showDetail ? 'Product-Wise Loading Summary' : 'Consolidated Summary (Product + Rate + Unit)') + '</h4>' +
+          '<table><thead><tr><th>S.N.</th><th>Product Name</th><th>Unit</th><th class="nv29-r">Total Qty</th><th class="nv29-r">Rate (Rs.)</th><th class="nv29-r">Amount (Rs.)</th></tr></thead><tbody>' +
+          (summary.length ? summary.map(function (r, i) {
+            return '<tr><td>' + (i+1) + '</td><td><b>' + esc(r.product) + '</b></td><td>' + esc(r.unit) + '</td><td class="nv29-r"><b>' + r.qty + '</b></td><td class="nv29-r">' + money(r.rate) + '</td><td class="nv29-r"><b>' + money(r.amount) + '</b></td></tr>';
+          }).join('') : '<tr><td colspan="6" style="text-align:center;padding:18px;color:#64748b">No Loose &amp; Damage entries match.</td></tr>') +
+          '</tbody><tfoot><tr style="background:#e2e8f0;font-weight:800"><td colspan="3" class="nv29-r">GRAND TOTAL</td><td class="nv29-r">' + totQ + '</td><td></td><td class="nv29-r">' + money(totA) + '</td></tr></tfoot></table>' +
+          '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:24px;margin-top:34px;text-align:center;font-size:11px;color:#475569"><div style="border-top:1px solid #64748b;padding-top:4px">Prepared By</div><div style="border-top:1px solid #64748b;padding-top:4px">Checked By</div><div style="border-top:1px solid #64748b;padding-top:4px">Driver</div><div style="border-top:1px solid #64748b;padding-top:4px">Gate Guard</div></div>' +
+        '</div>';
+
+      container.querySelector('#gpTogFilt').onclick = function () { st.filterOpen = !st.filterOpen; st.preview = false; draw(); };
+      container.querySelector('#gpPrev').onclick = function () { st.preview = !st.preview; draw(); };
+      if (st.filterOpen && !st.preview) {
+        wireDualDate(container, 'gpFrom', function (ad) { st.fromAd = ad; });
+        wireDualDate(container, 'gpTo', function (ad) { st.toAd = ad; });
+        container.querySelector('#gpRef').onchange = function () { st.refType = this.value; st.name = 'All'; draw(); };
+        container.querySelector('#gpApply').onclick = function () {
+          st.refType = container.querySelector('#gpRef').value;
+          var nmEl = container.querySelector('#gpName');
+          st.name = nmEl ? nmEl.value : 'All';
+          st.mode = container.querySelector('#gpMode').value;
+          st.fromAd = container.querySelector('#gpFrom_ad').value || '';
+          st.toAd = container.querySelector('#gpTo_ad').value || '';
+          draw();
+        };
+        container.querySelector('#gpClear').onclick = function () {
+          st.refType = 'All'; st.name = 'All'; st.mode = 'All'; st.fromAd = ''; st.toAd = ''; draw();
+        };
+        container.querySelector('#gpCancel').onclick = function () { st.filterOpen = false; draw(); };
+      }
+      var doPrint = function () {
+        printHtml('<!doctype html><html><head><meta charset="utf-8"><title>Item Wise Sales for Gate Pass</title><style>@page{size:A4 portrait;margin:10mm}body{font:11px Arial,sans-serif;color:#111}table{width:100%;border-collapse:collapse}th,td{border:1px solid #334155;padding:4px 6px;text-align:left}th{background:#e2e8f0}.nv29-r{text-align:right}</style></head><body>' + container.querySelector('#gpSheet').innerHTML + '</body></html>');
+      };
+      container.querySelector('#gpPrint').onclick = doPrint;
+      container.querySelector('#gpPdf').onclick = doPrint;
+      container.querySelector('#gpCsv').onclick = function () {
+        var rows = [['S.N.','Product','Unit','Total Qty','Rate','Amount']];
+        summary.forEach(function (r, i) { rows.push([i+1, r.product, r.unit, r.qty, r.rate.toFixed(2), r.amount.toFixed(2)]); });
+        rows.push(['','TOTAL','',totQ,'',totA.toFixed(2)]);
+        downloadCsv('Gate_Pass_' + st.refType.replace(/\s+/g,'_') + '_' + todayAd() + '.csv', rows);
+      };
+    }
+    draw();
+  }
+
+  function openGatePassModal() {
+    var m = makeModal('nv29GatePassModal', '🚚 Item Wise Sales for Gate Pass (' + GVER + ')', '');
+    renderGatePassPanel(m.body);
+  }
+
+  // ---- Loose & Damage INSIDE ERP (Synced Live with Outer Loose & Damage!) ----
+  function renderErpLooseDamage(container) {
+    var sub = 'entry';
+    var draft = [];
+    var curAd = todayAd();
+    var msg = '';
+    function draw() {
+      var list = getLdList();
+      var savedNames = {};
+      list.forEach(function (x) { if (x.name) savedNames[x.name] = { addr: x.address || '', ref: x.partyMode || x.store || 'Customer' }; });
+      (getS().customers || []).forEach(function (c) { if (c.name && !savedNames[c.name]) savedNames[c.name] = { addr: c.address || '', ref: 'Customer' }; });
+      var prods = (getS().products || []).map(function (p) { return p.name || p.productName || ''; }).filter(Boolean);
+
+      var bar =
+        '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">' +
+          '<button type="button" class="nv29-btn' + (sub==='entry'?'':' sec') + '" id="eldE">＋ New Entry</button>' +
+          '<button type="button" class="nv29-btn' + (sub==='cash'?'':' sec') + '" id="eldCa">💵 Posted Cash</button>' +
+          '<button type="button" class="nv29-btn' + (sub==='credit'?'':' sec') + '" id="eldCr">📝 Posted Credit</button>' +
+          '<button type="button" class="nv29-btn' + (sub==='gp'?' green':' sec') + '" id="eldGp">🚚 Item Wise Sales for Gate Pass</button>' +
+        '</div>' + (msg ? '<div class="nv29-note">' + esc(msg) + '</div>' : '');
+
+      if (sub === 'gp') {
+        container.innerHTML = bar + '<div id="eldGpWrap"></div>';
+        renderGatePassPanel(container.querySelector('#eldGpWrap'));
+      } else if (sub === 'cash' || sub === 'credit') {
+        var modeName = sub === 'cash' ? 'Cash' : 'Credit';
+        var rows = list.filter(function (x) { return (x.paymentType || 'Cash') === modeName; });
+        container.innerHTML = bar + '<div class="nv29-card"><b>Posted ' + modeName + ' (' + rows.length + ')</b><br><br>' +
+          (rows.length ? rows.map(function (d) {
+            return '<div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;margin-bottom:8px">' +
+              '<div style="font-weight:700;margin-bottom:4px">' + esc(d.ldNo || d.id) + ' · ' + esc(d.name) + (d.address ? ' (' + esc(d.address) + ')' : '') + ' · ' + esc(d.partyMode || d.store || 'Customer') + ' · ' + esc(d.ad || '') + ' / ' + esc(d.bs || '') + ' BS · Total: Rs. ' + money(d.total) + '</div>' +
+              '<table><thead><tr><th>Product</th><th>Unit</th><th class="nv29-r">Qty</th><th class="nv29-r">Rate</th><th class="nv29-r">Amount</th></tr></thead><tbody>' +
+              (d.lines || []).map(function (l) { return '<tr><td>' + esc(l.product) + '</td><td>' + esc(l.unit) + '</td><td class="nv29-r">' + num(l.qty) + '</td><td class="nv29-r">' + money(l.rate) + '</td><td class="nv29-r">' + money(l.amount) + '</td></tr>'; }).join('') +
+              '</tbody></table></div>';
+          }).join('') : '<div style="color:#64748b;padding:18px;text-align:center">No Posted ' + modeName + ' entries yet.</div>') +
+        '</div>';
+      } else {
+        var tot = draft.reduce(function (a, b) { return a + num(b.amount); }, 0);
+        container.innerHTML = bar +
+          '<div class="nv29-card">' +
+            '<div class="nv29-grid" style="grid-template-columns:repeat(auto-fit,minmax(175px,1fr))">' +
+              dualDateField('eldDt', 'Date (AD ↔ BS)', curAd) +
+              '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155">Ref. Name *</label><select id="eldRef" style="width:100%">' + REF_TYPES.map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></div>' +
+              '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155">Cash / Credit *</label><select id="eldPay" style="width:100%"><option>Cash</option><option>Credit</option></select></div>' +
+              '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155">Name *</label><input id="eldName" list="eldNamesList" placeholder="Saved or new name..." style="width:100%"><datalist id="eldNamesList">' + Object.keys(savedNames).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist></div>' +
+              '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155">Address</label><input id="eldAddr" placeholder="Auto-fills or type..." style="width:100%"></div>' +
+            '</div>' +
+            '<div class="nv29-grid" style="grid-template-columns:2fr 95px 90px 100px 110px 110px;margin-top:8px">' +
+              '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155">Product *</label><input id="eldProd" list="eldProdsList" placeholder="Product Name..." style="width:100%"><datalist id="eldProdsList">' + prods.map(function (p) { return '<option value="' + esc(p) + '">'; }).join('') + '</datalist></div>' +
+              '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155">Unit</label><select id="eldUnit" style="width:100%">' + UOMS.map(function (u) { return '<option>' + u + '</option>'; }).join('') + '</select></div>' +
+              '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155">Qty *</label><input id="eldQty" type="number" step="any" min="0" value="1" style="width:100%"></div>' +
+              '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155">Rate *</label><input id="eldRate" type="number" step="any" min="0" value="0" style="width:100%"></div>' +
+              '<div><label style="display:block;font-size:11px;font-weight:700;color:#334155">Amount</label><input id="eldAmt" readonly value="0.00" style="width:100%;text-align:right;font-weight:700"></div>' +
+              '<button type="button" class="nv29-btn" id="eldAdd">＋ Add Item</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="nv29-card">' +
+            '<table><thead><tr><th>#</th><th>Product</th><th>Unit</th><th class="nv29-r">Qty</th><th class="nv29-r">Rate</th><th class="nv29-r">Amount</th><th></th></tr></thead><tbody>' +
+            (draft.length ? draft.map(function (l, i) { return '<tr><td>' + (i+1) + '</td><td>' + esc(l.product) + '</td><td>' + esc(l.unit) + '</td><td class="nv29-r">' + l.qty + '</td><td class="nv29-r">' + money(l.rate) + '</td><td class="nv29-r">' + money(l.amount) + '</td><td><button type="button" class="nv29-btn red sm" data-rm="' + i + '">✕</button></td></tr>'; }).join('') : '<tr><td colspan="7" style="text-align:center;color:#64748b;padding:12px">Add items above.</td></tr>') +
+            '</tbody><tfoot><tr><td colspan="5" class="nv29-r"><b>TOTAL AMOUNT</b></td><td class="nv29-r"><b>Rs. ' + money(tot) + '</b></td><td></td></tr></tfoot></table>' +
+            '<div style="margin-top:8px;display:flex;justify-content:flex-end"><button type="button" class="nv29-btn green" id="eldSave">💾 Save &amp; Post (Syncs with Main App)</button></div>' +
+          '</div>';
+
+        wireDualDate(container, 'eldDt', function (ad) { curAd = ad || todayAd(); });
+        var nmEl = container.querySelector('#eldName');
+        nmEl.oninput = function () {
+          var hit = savedNames[nmEl.value.trim()];
+          if (hit) {
+            if (hit.addr) container.querySelector('#eldAddr').value = hit.addr;
+            if (REF_TYPES.indexOf(hit.ref) >= 0) container.querySelector('#eldRef').value = hit.ref;
+          }
+        };
+        var calc = function () {
+          var a = num(container.querySelector('#eldQty').value) * num(container.querySelector('#eldRate').value);
+          container.querySelector('#eldAmt').value = a.toFixed(2);
+        };
+        container.querySelector('#eldQty').oninput = calc;
+        container.querySelector('#eldRate').oninput = calc;
+        container.querySelector('#eldAdd').onclick = function () {
+          var p = container.querySelector('#eldProd').value.trim();
+          var q = num(container.querySelector('#eldQty').value);
+          var r = num(container.querySelector('#eldRate').value);
+          if (!p || q <= 0) { msg = '⚠️ Product और सही Qty लिखें।'; draw(); return; }
+          draft.push({ product: p, unit: container.querySelector('#eldUnit').value, qty: q, rate: r, amount: Math.round(q * r * 100) / 100, narration: '' });
+          msg = ''; draw();
+        };
+        container.querySelectorAll('[data-rm]').forEach(function (b) {
+          b.onclick = function () { draft.splice(+b.dataset.rm, 1); draw(); };
+        });
+        container.querySelector('#eldSave').onclick = function () {
+          var nm = container.querySelector('#eldName').value.trim();
+          var rf = container.querySelector('#eldRef').value;
+          var py = container.querySelector('#eldPay').value;
+          if (!nm) { msg = '⚠️ Name भरें।'; draw(); return; }
+          if (!draft.length) { msg = '⚠️ कम से कम एक Product जोड़ें।'; draw(); return; }
+          var ad = container.querySelector('#eldDt_ad').value || todayAd();
+          var totAmt = draft.reduce(function (a, b) { return a + num(b.amount); }, 0);
+          var nextNo = 'LD-' + pad(list.length + 1);
+          addLdRecord({
+            id: 'LD-' + Date.now(), ldNo: nextNo, ad: ad, bs: adToBs(ad),
+            partyMode: rf, store: rf, name: nm, address: container.querySelector('#eldAddr').value.trim(),
+            paymentType: py, lines: draft.slice(), total: Math.round(totAmt * 100) / 100
+          });
+          draft = []; msg = '✅ ' + nextNo + ' Saved (Offline Local + Synced with Outer Loose & Damage)!'; draw();
+        };
+      }
+      container.querySelector('#eldE').onclick = function () { sub = 'entry'; msg = ''; draw(); };
+      container.querySelector('#eldCa').onclick = function () { sub = 'cash'; msg = ''; draw(); };
+      container.querySelector('#eldCr').onclick = function () { sub = 'credit'; msg = ''; draw(); };
+      container.querySelector('#eldGp').onclick = function () { sub = 'gp'; msg = ''; draw(); };
+    }
+    draw();
+  }
+
+  // ---- FULL OFFLINE ERP ACCOUNTING MODAL (No "Open Full ERP V1", No External Web Link) ----
+  function openErpModal() {
+    var tabs = [
+      ['role', 'Role Center'],
+      ['coa', 'Chart of Accounts'],
+      ['journal', 'General Journal'],
+      ['gl', 'G/L Entries'],
+      ['audit', 'Audit Trail'],
+      ['fin', 'TB / P&L / BS / 13% VAT'],
+      ['ageing', 'ERP Ageing (Separate)'],
+      ['ledger', 'Customers & Ledger'],
+      ['ld', 'Loose & Damage & Gate Pass'],
+      ['upd', 'Update Center'],
+      ['manual', 'User Manual (PDF)']
+    ];
+    var m = makeModal('nv29ErpModal', '📒 New Vision ERP Accounting — Full Offline (' + GVER + ')',
+      tabs.map(function (t, i) { return '<button type="button" class="nv29-tab' + (i===0?' active':'') + '" data-t="' + t[0] + '">' + t[1] + '</button>'; }).join('')
+    );
+    var active = 'role';
+
+    function showTab(tab) {
+      active = tab;
+      m.overlay.querySelectorAll('.nv29-tab').forEach(function (b) { b.classList.toggle('active', b.dataset.t === tab); });
+      var b = m.body;
+      var co = getCompany();
+
+      if (tab === 'role') {
+        var bills = getMainBills(true);
+        var gl = getGl();
+        var ld = getLdList();
+        var q = getSyncQueue().length;
+        var sUrl = localStorage.getItem(KEYS.syncUrl) || '';
+        b.innerHTML =
+          '<div class="nv29-kpi">' +
+            '<div class="nv29-kpi-box"><small>Total Bills (Posted + Long)</small><b>' + bills.length + '</b></div>' +
+            '<div class="nv29-kpi-box"><small>G/L Posted Lines</small><b>' + gl.length + '</b></div>' +
+            '<div class="nv29-kpi-box"><small>Loose &amp; Damage Docs</small><b>' + ld.length + '</b></div>' +
+            '<div class="nv29-kpi-box"><small>Offline Sync Queue</small><b>' + q + ' Pending</b></div>' +
+          '</div>' +
+          '<div class="nv29-card">' +
+            '<h4 style="margin:0 0 8px">📶 Offline-First Data Center Auto-Sync</h4>' +
+            '<p style="font-size:12px;color:#475569;margin:0 0 8px">इंटरनेट न होने पर सारा डेटा आपके कंप्यूटर / पेन ड्राइव में सुरक्षित रहता है। नीचे Data Center URL सेट होने पर इंटरनेट आते ही अपने आप सिंक हो जाएगा।</p>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+              '<input id="erpSyncUrl" value="' + esc(sUrl) + '" placeholder="Optional Data Center Sync API URL (https://...)" style="flex:1;min-width:260px">' +
+              '<button type="button" class="nv29-btn" id="erpSaveSync">Save URL</button>' +
+              '<button type="button" class="nv29-btn green" id="erpSyncNow">Sync Now</button>' +
+            '</div>' +
+            '<div id="erpSyncMsg" style="margin-top:6px;font-size:11.5px;color:#0f766e;font-weight:600">Last Sync: ' + esc(localStorage.getItem(KEYS.lastSync) || 'Local Only') + '</div>' +
+          '</div>' +
+          '<div class="nv29-card" style="display:flex;flex-wrap:wrap;gap:8px">' +
+            '<button type="button" class="nv29-btn" data-jump="journal">＋ General Journal</button>' +
+            '<button type="button" class="nv29-btn green" data-jump="ld">🚚 Loose &amp; Damage + Gate Pass</button>' +
+            '<button type="button" class="nv29-btn blue" data-jump="ageing">📊 ERP Ageing</button>' +
+            '<button type="button" class="nv29-btn sec" data-jump="fin">📈 TB / P&amp;L / BS / VAT</button>' +
+          '</div>';
+        b.querySelectorAll('[data-jump]').forEach(function (btn) { btn.onclick = function () { showTab(btn.dataset.jump); }; });
+        b.querySelector('#erpSaveSync').onclick = function () {
+          localStorage.setItem(KEYS.syncUrl, b.querySelector('#erpSyncUrl').value.trim());
+          updateSyncStatusBadges();
+          b.querySelector('#erpSyncMsg').textContent = '✅ Sync URL saved locally.';
+        };
+        b.querySelector('#erpSyncNow').onclick = async function () {
+          var r = await tryAutoSync(true);
+          b.querySelector('#erpSyncMsg').textContent = r.ok ? ('✅ Synced ' + r.count + ' records!') : ('ℹ️ Kept safely on computer (' + r.reason + ')');
+        };
+      } else if (tab === 'coa') {
+        var coa = getCoa(), gl2 = getGl();
+        var bal = {};
+        gl2.forEach(function (g) { bal[g.accountCode] = (bal[g.accountCode] || 0) + num(g.debit) - num(g.credit); });
+        b.innerHTML = '<div class="nv29-card"><b>Chart of Accounts (Nepal)</b><table><thead><tr><th>Code</th><th>Account Name</th><th>Category</th><th>Normal</th><th class="nv29-r">Net Balance (Dr+)</th></tr></thead><tbody>' +
+          coa.map(function (c) { return '<tr><td><b>' + esc(c.code) + '</b></td><td>' + esc(c.name) + '</td><td>' + esc(c.category) + '</td><td>' + esc(c.normal) + '</td><td class="nv29-r">' + money(bal[c.code] || 0) + '</td></tr>'; }).join('') +
+        '</tbody></table></div>';
+      } else if (tab === 'journal') {
+        var coaJ = getCoa();
+        var opts = coaJ.map(function (c) { return '<option value="' + esc(c.code) + '">' + esc(c.code + ' - ' + c.name) + '</option>'; }).join('');
+        b.innerHTML = '<div class="nv29-card">' +
+          '<div class="nv29-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">' +
+            '<div><label style="display:block;font-size:11px;font-weight:700">Template</label><select id="jvType" style="width:100%"><option>General Journal (JV)</option><option>Payment Voucher (PV)</option><option>Receipt Voucher (RV)</option><option>Contra Voucher</option><option>Credit Note (CN)</option><option>Debit Note (DN)</option></select></div>' +
+            dualDateField('jvDt', 'Posting Date (AD ↔ BS)', todayAd()) +
+            '<div><label style="display:block;font-size:11px;font-weight:700">Narration</label><input id="jvNarr" placeholder="Journal narration..." style="width:100%"></div>' +
+          '</div><br>' +
+          '<table><thead><tr><th>Account</th><th>Description</th><th class="nv29-r">Debit</th><th class="nv29-r">Credit</th></tr></thead><tbody>' +
+            '<tr><td><select id="jvA1" style="width:100%">' + opts + '</select></td><td><input id="jvD1" style="width:100%"></td><td><input id="jvDr1" type="number" step="0.01" value="0" style="width:100%;text-align:right"></td><td><input id="jvCr1" type="number" step="0.01" value="0" style="width:100%;text-align:right"></td></tr>' +
+            '<tr><td><select id="jvA2" style="width:100%">' + opts + '</select></td><td><input id="jvD2" style="width:100%"></td><td><input id="jvDr2" type="number" step="0.01" value="0" style="width:100%;text-align:right"></td><td><input id="jvCr2" type="number" step="0.01" value="0" style="width:100%;text-align:right"></td></tr>' +
+          '</tbody></table>' +
+          '<div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="nv29-btn sec" id="jvAuto">Auto-Balance Line 2</button><button type="button" class="nv29-btn green" id="jvPost">Post Voucher to G/L</button><span id="jvMsg" style="font-size:12px;font-weight:700;align-self:center"></span></div>' +
+        '</div>';
+        wireDualDate(b, 'jvDt', null);
+        b.querySelector('#jvAuto').onclick = function () {
+          var dr1 = num(b.querySelector('#jvDr1').value), cr1 = num(b.querySelector('#jvCr1').value);
+          b.querySelector('#jvDr2').value = cr1.toFixed(2);
+          b.querySelector('#jvCr2').value = dr1.toFixed(2);
+        };
+        b.querySelector('#jvPost').onclick = function () {
+          try {
+            var a1 = b.querySelector('#jvA1'), a2 = b.querySelector('#jvA2');
+            var ad = b.querySelector('#jvDt_ad').value || todayAd();
+            postGlEntry({ dateAd: ad, dateBs: adToBs(ad), voucherNo: 'JV-' + Date.now().toString().slice(-5), voucherType: b.querySelector('#jvType').value, narration: b.querySelector('#jvNarr').value }, [
+              { accountCode: a1.value, accountName: a1.options[a1.selectedIndex].text, description: b.querySelector('#jvD1').value, debit: num(b.querySelector('#jvDr1').value), credit: num(b.querySelector('#jvCr1').value) },
+              { accountCode: a2.value, accountName: a2.options[a2.selectedIndex].text, description: b.querySelector('#jvD2').value, debit: num(b.querySelector('#jvDr2').value), credit: num(b.querySelector('#jvCr2').value) }
+            ]);
+            b.querySelector('#jvMsg').textContent = '✅ Posted to G/L (Offline Saved)!';
+          } catch (e) { b.querySelector('#jvMsg').textContent = '⚠️ ' + e.message; }
+        };
+      } else if (tab === 'gl') {
+        var glList = getGl();
+        b.innerHTML = '<div class="nv29-card"><b>General Ledger Entries (' + glList.length + ')</b><table><thead><tr><th>#</th><th>Date (AD/BS)</th><th>Voucher</th><th>Type</th><th>Account</th><th>Description</th><th class="nv29-r">Debit</th><th class="nv29-r">Credit</th></tr></thead><tbody>' +
+          (glList.length ? glList.map(function (g) { return '<tr><td>' + g.entryNo + '</td><td>' + esc(g.dateAd) + ' / ' + esc(g.dateBs) + '</td><td><b>' + esc(g.voucherNo) + '</b></td><td>' + esc(g.voucherType) + '</td><td>' + esc(g.accountName || g.accountCode) + '</td><td>' + esc(g.description) + '</td><td class="nv29-r">' + money(g.debit) + '</td><td class="nv29-r">' + money(g.credit) + '</td></tr>'; }).join('') : '<tr><td colspan="8" style="text-align:center;padding:18px;color:#64748b">No G/L entries posted yet.</td></tr>') +
+        '</tbody></table></div>';
+      } else if (tab === 'audit') {
+        var aud = loadJ(KEYS.audit, []);
+        b.innerHTML = '<div class="nv29-card"><b>Audit Trail (' + aud.length + ')</b><table><thead><tr><th>Timestamp</th><th>Action</th><th>Details</th></tr></thead><tbody>' +
+          (aud.length ? aud.map(function (a) { return '<tr><td>' + esc(a.ts.replace('T',' ').slice(0,19)) + '</td><td><b>' + esc(a.action) + '</b></td><td>' + esc(a.detail) + '</td></tr>'; }).join('') : '<tr><td colspan="3" style="text-align:center;padding:18px;color:#64748b">No audit events yet.</td></tr>') +
+        '</tbody></table></div>';
+      } else if (tab === 'fin') {
+        var glF = getGl(), coaF = getCoa(), tDr = 0, tCr = 0, rev = 0, exp = 0, vatOut = 0, vatIn = 0;
+        var mapF = {};
+        glF.forEach(function (g) {
+          mapF[g.accountCode] = mapF[g.accountCode] || { dr: 0, cr: 0 };
+          mapF[g.accountCode].dr += num(g.debit); mapF[g.accountCode].cr += num(g.credit);
+          tDr += num(g.debit); tCr += num(g.credit);
+          if (String(g.accountCode).startsWith('4')) rev += num(g.credit) - num(g.debit);
+          if (String(g.accountCode).startsWith('5')) exp += num(g.debit) - num(g.credit);
+          if (g.accountCode === '2200') vatOut += num(g.credit) - num(g.debit);
+          if (g.accountCode === '1400') vatIn += num(g.debit) - num(g.credit);
+        });
+        b.innerHTML =
+          '<div class="nv29-kpi">' +
+            '<div class="nv29-kpi-box"><small>Total Revenue</small><b>Rs. ' + money(rev) + '</b></div>' +
+            '<div class="nv29-kpi-box"><small>Total Expenses</small><b>Rs. ' + money(exp) + '</b></div>' +
+            '<div class="nv29-kpi-box"><small>Net Profit / (Loss)</small><b>Rs. ' + money(rev - exp) + '</b></div>' +
+            '<div class="nv29-kpi-box"><small>Net 13% VAT Payable</small><b>Rs. ' + money(vatOut - vatIn) + '</b></div>' +
+          '</div>' +
+          '<div class="nv29-card"><b>Trial Balance</b><table><thead><tr><th>Code</th><th>Account</th><th class="nv29-r">Debit</th><th class="nv29-r">Credit</th></tr></thead><tbody>' +
+            coaF.map(function (c) { var x = mapF[c.code] || { dr:0, cr:0 }; return '<tr><td>' + esc(c.code) + '</td><td>' + esc(c.name) + '</td><td class="nv29-r">' + money(x.dr) + '</td><td class="nv29-r">' + money(x.cr) + '</td></tr>'; }).join('') +
+          '</tbody><tfoot><tr style="background:#e2e8f0;font-weight:800"><td colspan="2" class="nv29-r">TOTAL</td><td class="nv29-r">' + money(tDr) + '</td><td class="nv29-r">' + money(tCr) + '</td></tr></tfoot></table></div>';
+      } else if (tab === 'ageing') {
+        renderAgeingPanel(b, 'ERP Aged Accounts Receivable (Separate)');
+      } else if (tab === 'ledger') {
+        var billsL = getMainBills(true);
+        var adjs = loadJ(KEYS.credits, []);
+        b.innerHTML = '<div class="nv29-card"><b>Customers &amp; Ledger (⋮ Actions: Apply / Unapply / Edit MR/CM / Credit Memo / Delete PIN)</b>' +
+          '<table><thead><tr><th>Date</th><th>Bill No</th><th>Party</th><th>Type</th><th class="nv29-r">Amount</th><th>Actions (⋮)</th></tr></thead><tbody>' +
+          (billsL.length ? billsL.map(function (x, i) {
+            return '<tr><td>' + esc(x.dateAd) + '</td><td><b>' + esc(x.billNo) + '</b></td><td>' + esc(x.party) + '</td><td>' + esc(x.type) + '</td><td class="nv29-r">' + money(x.billAmt) + '</td>' +
+              '<td><select data-act="' + i + '" style="height:24px;font-size:11px"><option value="">⋮ Choose...</option><option value="apply">Apply Payment (MR)</option><option value="unapply">Unapply Last</option><option value="cm">Create Credit Memo</option><option value="del">Delete Adj (PIN)</option></select></td></tr>';
+          }).join('') : '<tr><td colspan="6" style="text-align:center;padding:18px;color:#64748b">No bills found yet.</td></tr>') +
+          '</tbody></table><div id="ledMsg" style="margin-top:8px;font-size:12px;font-weight:700;color:#0f766e">Saved MR/CM Adjustments: ' + adjs.length + '</div></div>';
+        b.querySelectorAll('[data-act]').forEach(function (sel) {
+          sel.onchange = function () {
+            var act = sel.value; sel.value = '';
+            var bill = billsL[+sel.dataset.act];
+            if (!act || !bill) return;
+            var msgEl = b.querySelector('#ledMsg');
+            var listA = loadJ(KEYS.credits, []);
+            if (act === 'apply') {
+              listA.push({ billNo: bill.billNo, party: bill.party, amt: bill.billAmt, ad: todayAd(), kind: 'MR' });
+              saveJ(KEYS.credits, listA); logAudit('APPLY', 'Applied MR on ' + bill.billNo);
+              msgEl.textContent = '✅ Applied MR on ' + bill.billNo + ' (Saved locally)';
+            } else if (act === 'unapply') {
+              var next = listA.filter(function (a) { return a.billNo !== bill.billNo; });
+              saveJ(KEYS.credits, next); logAudit('UNAPPLY', 'Unapplied ' + bill.billNo);
+              msgEl.textContent = '✅ Unapplied adjustments on ' + bill.billNo;
+            } else if (act === 'cm') {
+              listA.push({ billNo: bill.billNo, party: bill.party, amt: Math.round(bill.billAmt * 100) / 100, ad: todayAd(), kind: 'CM' });
+              saveJ(KEYS.credits, listA); logAudit('CM', 'Created Credit Memo for ' + bill.billNo);
+              msgEl.textContent = '✅ Credit Memo linked to ' + bill.billNo;
+            } else if (act === 'del') {
+              msgEl.textContent = '🔒 Protected by PIN — use Setup/PIN to clear individual entries.';
+            }
+          };
+        });
+      } else if (tab === 'ld') {
+        renderErpLooseDamage(b);
+      } else if (tab === 'upd') {
+        b.innerHTML = '<div class="nv29-card">' +
+          '<h4 style="margin:0 0 8px">🔄 Online Update Center (' + GVER + ' / v' + VER + ')</h4>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="u29Url" value="' + esc(DEFAULT_MANIFEST) + '" style="flex:1;min-width:260px"><button type="button" class="nv29-btn" id="u29Check">Check Update</button></div>' +
+          '<div id="u29Out" style="margin-top:8px;font-size:12px;font-weight:600"></div>' +
+          '<hr style="margin:12px 0;border:0;border-top:1px solid #cbd5e1">' +
+          '<div><label style="display:block;font-size:11.5px;font-weight:700;margin-bottom:4px">Upload Local Update (.js Patch)</label><input type="file" id="u29File" accept=".js"></div>' +
+        '</div>';
+        b.querySelector('#u29Check').onclick = async function () {
+          var out = b.querySelector('#u29Out');
+          out.textContent = 'Checking server (8s timeout)...';
+          try {
+            var ac = new AbortController();
+            var tm = setTimeout(function () { ac.abort(); }, 8000);
+            var r = await fetch(b.querySelector('#u29Url').value.trim() + '?t=' + Date.now(), { cache: 'no-store', signal: ac.signal });
+            clearTimeout(tm);
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            var j = await r.json();
+            out.innerHTML = '✅ Server v<b>' + esc(j.version) + '</b> · ' + (j.exeUrl ? '<a href="' + esc(j.exeUrl) + '" target="_blank">EXE</a> ' : '') + (j.apkUrl ? '<a href="' + esc(j.apkUrl) + '" target="_blank">APK</a> ' : '') + (j.patchUrl ? '<a href="' + esc(j.patchUrl) + '" target="_blank">Patch</a>' : '');
+          } catch (e) { out.textContent = 'ℹ️ Offline or unreachable (' + (e.message || e) + ') — App works 100% offline.'; }
+        };
+        b.querySelector('#u29File').onchange = function () {
+          var f = this.files && this.files[0];
+          if (!f) return;
+          var rd = new FileReader();
+          rd.onload = function () {
+            try { new Function(String(rd.result || '')); localStorage.setItem('nv_live_patch_code', String(rd.result || '')); b.querySelector('#u29Out').textContent = '✅ Valid JS patch saved! Restart app to apply.'; }
+            catch (e) { b.querySelector('#u29Out').textContent = '❌ Invalid JS file: ' + e.message; }
+          };
+          rd.readAsText(f);
+        };
+      } else if (tab === 'manual') {
+        b.innerHTML = '<div class="nv29-card">' +
+          '<button type="button" class="nv29-btn green" id="manPrint">🖨️ Print / Save PDF Manual</button><br><br>' +
+          '<div id="manBody">' +
+            '<h3>' + esc(co.name) + ' — New Vision All in One ' + GVER + ' User Manual</h3>' +
+            '<ol style="line-height:1.8;font-size:12.5px">' +
+              '<li><b>ERP Accounting:</b> Dashboard पर Mail के बगल में <b>ERP Accounting</b> खोलें। यह पूरी तरह Offline चलता है।</li>' +
+              '<li><b>Ageing Report:</b> Mail के बगल में <b>Ageing Report</b> में AD ↔ BS कैलेंडर से सभी Posted व Long Bills देखें।</li>' +
+              '<li><b>Loose &amp; Damage:</b> Ref. Name में 4 विकल्प हैं — Customer, Office Staff, Traffic, Temple Donation। सभी के लिए Cash/Credit व Rate/Amount चालू हैं।</li>' +
+              '<li><b>Item Wise Sales for Gate Pass:</b> Ref. Name = All पर Product + Rate + Unit के अनुसार Total Qty दिखेगी; किसी एक को चुनने पर पूरी Detail + Loading Summary।</li>' +
+              '<li><b>Pen Drive Backup:</b> G:\\New Vision App V29 PC &amp; Android\\Run_From_PenDrive.bat डबल क्लिक करके सीधे पेन ड्राइव से चलाएँ।</li>' +
+            '</ol>' +
+          '</div></div>';
+        b.querySelector('#manPrint').onclick = function () {
+          printHtml('<!doctype html><html><head><meta charset="utf-8"><title>User Manual</title></head><body style="font-family:Segoe UI,Arial,sans-serif">' + b.querySelector('#manBody').innerHTML + '</body></html>');
+        };
+      }
+    }
+
+    m.overlay.querySelectorAll('.nv29-tab').forEach(function (btn) {
+      btn.onclick = function () { showTab(btn.dataset.t); };
+    });
+    showTab('role');
+  }
+
+  // ---- Inject Dashboard Quick Access Tiles right next to Mail + Gate Pass button inside Loose & Damage ----
+  function syncDashboardTiles() {
+    var qa = document.getElementById('quickAccessGrid');
+    if (qa && !qa.querySelector('[data-qa="nvErpAccountingBtn"]')) {
+      var erpBtn = document.createElement('button');
+      erpBtn.type = 'button';
+      erpBtn.className = 'quick-access-item nv29-qa-erp';
+      erpBtn.setAttribute('data-qa', 'nvErpAccountingBtn');
+      erpBtn.innerHTML = '<span class="qa-icon">📒</span><span class="qa-label">ERP Accounting</span>';
+      erpBtn.onclick = openErpModal;
+
+      var ageBtn = document.createElement('button');
+      ageBtn.type = 'button';
+      ageBtn.className = 'quick-access-item nv29-qa-age';
+      ageBtn.setAttribute('data-qa', 'nvOuterAgeingBtn');
+      ageBtn.innerHTML = '<span class="qa-icon">📊</span><span class="qa-label">Ageing Report</span>';
+      ageBtn.onclick = openOuterAgeingModal;
+
+      var mail = qa.querySelector('[data-qa="gmailBtn"]');
+      if (mail && mail.nextSibling) { qa.insertBefore(ageBtn, mail.nextSibling); qa.insertBefore(erpBtn, ageBtn); }
+      else if (mail) { qa.appendChild(erpBtn); qa.appendChild(ageBtn); }
+      else { qa.appendChild(erpBtn); qa.appendChild(ageBtn); }
+    }
+    var oldBar = document.getElementById('nv-v28-bar');
+    if (oldBar) oldBar.remove();
+  }
+
+  function syncLooseDamageUi() {
+    var body = document.getElementById('looseDamageBody');
+    if (!body) return;
+    var hg = body.querySelector('.ld-home-grid');
+    if (hg && !document.getElementById('nvLdGatePassHomeBtn')) {
+      var b1 = document.createElement('button');
+      b1.id = 'nvLdGatePassHomeBtn'; b1.type = 'button';
+      b1.className = 'btn green ld-home-btn nv29-ld-gp-btn';
+      b1.textContent = '🚚 Item Wise Sales for Gate Pass';
+      b1.onclick = openGatePassModal;
+      hg.appendChild(b1);
+    }
+    var tb = body.querySelector('.apo-tab-bar');
+    if (tb && !document.getElementById('nvLdGatePassTabBtn')) {
+      var b2 = document.createElement('button');
+      b2.id = 'nvLdGatePassTabBtn'; b2.type = 'button';
+      b2.className = 'btn green small nv29-ld-gp-btn';
+      b2.textContent = '🚚 Item Wise Sales for Gate Pass';
+      b2.onclick = openGatePassModal;
+      tb.appendChild(b2);
+    }
+    // Ensure 4 Ref. Name options & Cash/Credit + Rate/Amount unlocked even if apo_p2 re-renders
+    var pm = document.getElementById('ldPartyMode');
+    if (pm) {
+      REF_TYPES.forEach(function (t) {
+        if (!Array.prototype.some.call(pm.options, function (o) { return o.value === t; })) {
+          var op = document.createElement('option'); op.value = t; op.textContent = t; pm.appendChild(op);
+        }
+      });
+    }
+    var pay = document.getElementById('ldPayType');
+    if (pay) {
+      var cashOpt = pay.querySelector('option[value="Cash"]');
+      if (cashOpt) cashOpt.disabled = false;
+    }
+    var rw = document.getElementById('ldRateWrap'), aw = document.getElementById('ldAmountWrap');
+    if (rw) rw.style.display = '';
+    if (aw) aw.style.display = '';
+  }
+
+  function boot() {
+    injectStyles();
+    syncDashboardTiles();
+    syncLooseDamageUi();
+    setInterval(function () {
+      syncDashboardTiles();
+      syncLooseDamageUi();
+    }, 900);
+    // Expose helpers
+    window.openNvErpModal = openErpModal;
+    window.openNvAgeingModal = openOuterAgeingModal;
+    window.openNvGatePassModal = openGatePassModal;
+    // Bump visible version badges
+    var vt = document.querySelectorAll('.version, #appVersionBadge, .ver-text');
+    for (var i = 0; i < vt.length; i++) {
+      if (/G2\.6\d\d|2\.6\.\d\d/.test(vt[i].textContent || '')) {
+        vt[i].textContent = vt[i].textContent.replace(/G2\.6\d\d/g, GVER).replace(/2\.6\.\d\d/g, VER);
+      }
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
 })();
-/* === NV_V27_7_UI_FIX_END === */
